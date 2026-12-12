@@ -291,3 +291,53 @@ fn types_ts_matches_what_rust_sends() {
         assert!(missing.is_empty() && extra.is_empty(), "{name}: Rust sends {rust:?}, types.ts has {ts:?}");
     }
 }
+
+// The linked-crate list behind the "Offline build" self-check must name only crates built for
+// this target. Cargo.lock also lists crates for other platforms (reqwest and hyper come in
+// through tauri on mobile/Apple targets only), so the list must come from target-filtered metadata.
+include!("../linked_names.rs");
+
+fn metadata_for(target: &str) -> Vec<u8> {
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
+    let out = std::process::Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
+        .args(["metadata", "--format-version", "1", "--locked", "--offline", "--filter-platform", target, "--manifest-path"])
+        .arg(&manifest)
+        .output()
+        .expect("run cargo metadata");
+    assert!(out.status.success(), "cargo metadata failed for {target}: {}", String::from_utf8_lossy(&out.stderr));
+    out.stdout
+}
+
+#[test]
+fn linked_crates_for_windows_and_linux_have_no_network_crates() {
+    for target in ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"] {
+        let names = linked_names(&metadata_for(target), "tekwave").unwrap_or_else(|e| panic!("{target}: {e}"));
+        assert!(names.len() > 50, "{target}: linked crate list too short ({})", names.len());
+        assert!(names.iter().any(|n| n == "tauri"), "{target}: tauri missing");
+        assert!(names.iter().any(|n| n == "cpal"), "{target}: cpal missing");
+        for bad in tekwave_cli::diagnose::FORBIDDEN_CRATES {
+            assert!(!names.iter().any(|n| n == bad), "{target}: {bad} must not be in the linked list");
+        }
+    }
+}
+
+#[test]
+fn built_linked_crate_list_matches_target_filtered_metadata() {
+    let built: Vec<&str> = LINKED_CRATES.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    assert!(built.len() > 50, "linked crate list is empty");
+    // cfg! follows the target this test was built for.
+    let host = if cfg!(all(windows, target_arch = "x86_64", target_env = "msvc")) {
+        "x86_64-pc-windows-msvc"
+    } else if cfg!(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu")) {
+        "x86_64-unknown-linux-gnu"
+    } else {
+        ""
+    };
+    if !host.is_empty() {
+        let expected = linked_names(&metadata_for(host), "tekwave").unwrap();
+        assert_eq!(built, expected.iter().map(String::as_str).collect::<Vec<_>>(), "built linked-crates.txt differs from target-filtered metadata");
+    }
+    for bad in tekwave_cli::diagnose::FORBIDDEN_CRATES {
+        assert!(!built.contains(&bad), "{bad} in built linked-crates.txt");
+    }
+}

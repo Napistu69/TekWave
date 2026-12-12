@@ -42,6 +42,13 @@ jobs:
       - run: npm run build
       - name: License audit (npm and cargo)
         run: python scripts/license_audit.py
+      - name: Save target-filtered dependency list for the self-check
+        shell: bash
+        run: |
+          host="$(rustc -vV | sed -n 's/^host: //p')"
+          cargo metadata --format-version 1 --locked --filter-platform "$host" > "$RUNNER_TEMP/tekwave-metadata.json"
+          echo "TEKWAVE_METADATA_JSON=$RUNNER_TEMP/tekwave-metadata.json" >> "$GITHUB_ENV"
+          echo "TEKWAVE_METADATA_TARGET=$host" >> "$GITHUB_ENV"
       - run: cargo test --workspace --locked
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: cargo deny check licenses
@@ -63,6 +70,13 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: npm ci
+      - name: Save target-filtered dependency list for the self-check
+        shell: bash
+        run: |
+          host="$(rustc -vV | sed -n 's/^host: //p')"
+          cargo metadata --format-version 1 --locked --filter-platform "$host" > "$RUNNER_TEMP/tekwave-metadata.json"
+          echo "TEKWAVE_METADATA_JSON=$RUNNER_TEMP/tekwave-metadata.json" >> "$GITHUB_ENV"
+          echo "TEKWAVE_METADATA_TARGET=$host" >> "$GITHUB_ENV"
       - name: Build installer (NSIS)
         run: npx tauri build --bundles nsis
       - name: Build the command-line tool
