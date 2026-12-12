@@ -13,7 +13,7 @@ name = "tekwave_cli"
 path = "src/lib.rs"
 
 [[bin]]
-name = "tekwave"
+name = "tekwave-cli"
 path = "src/main.rs"
 
 [dependencies]

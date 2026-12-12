@@ -79,12 +79,13 @@ jobs:
           Copy-Item $built.FullName "release/$setup"
           $dir = "TekWave-$v-windows-portable"
           New-Item -ItemType Directory $dir | Out-Null
-          $exe = "target/release/tekwave-app.exe"
-          if (-not (Test-Path $exe)) { throw "tekwave-app.exe not found" }
+          $exe = "target/release/TekWave.exe"
+          if (-not (Test-Path $exe)) { $exe = "target/release/tekwave-app.exe" }
+          if (-not (Test-Path $exe)) { throw "TekWave.exe not found" }
           Copy-Item $exe "$dir/TekWave.exe"
-          Copy-Item target/release/tekwave.exe "$dir/tekwave.exe"
+          Copy-Item target/release/tekwave-cli.exe "$dir/tekwave-cli.exe"
           Copy-Item README.md, LICENSE, NOTICE, THIRD_PARTY_NOTICES.md, CHANGELOG.md $dir
-          foreach ($f in @("TekWave.exe", "tekwave.exe", "README.md", "LICENSE", "THIRD_PARTY_NOTICES.md")) { if (-not (Test-Path "$dir/$f")) { throw "portable folder is missing $f" } }
+          foreach ($f in @("TekWave.exe", "tekwave-cli.exe", "README.md", "LICENSE", "THIRD_PARTY_NOTICES.md")) { if (-not (Test-Path "$dir/$f")) { throw "portable folder is missing $f" } }
           Compress-Archive -Path $dir -DestinationPath "release/$dir.zip"
           Push-Location release
           $lines = Get-ChildItem -File | Sort-Object Name | ForEach-Object { "{0}  {1}" -f (Get-FileHash $_.Name -Algorithm SHA256).Hash.ToLower(), $_.Name }
@@ -104,9 +105,9 @@ jobs:
           if (-not (Test-Path $report)) { throw "no diagnose report at $report" }
           Get-Content $report
           if ($p.ExitCode -ne 0) { throw "--diagnose exited with $($p.ExitCode)" }
-          $cli = Resolve-Path "portable-check/TekWave-$v-windows-portable/tekwave.exe"
+          $cli = Resolve-Path "portable-check/TekWave-$v-windows-portable/tekwave-cli.exe"
           & $cli diagnose
-          if ($LASTEXITCODE -ne 0) { throw "tekwave.exe diagnose exited with $LASTEXITCODE" }
+          if ($LASTEXITCODE -ne 0) { throw "tekwave-cli.exe diagnose exited with $LASTEXITCODE" }
       - uses: actions/upload-artifact@v4
         with:
           name: tekwave-windows

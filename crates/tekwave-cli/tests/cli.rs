@@ -83,7 +83,7 @@ fn diagnose_passes_offline() {
 
 #[test]
 fn the_binary_runs() {
-    let exe = env!("CARGO_BIN_EXE_tekwave");
+    let exe = env!("CARGO_BIN_EXE_tekwave-cli");
     let o = Command::new(exe).arg("--version").output().unwrap();
     assert!(o.status.success());
     assert_eq!(String::from_utf8_lossy(&o.stdout).trim(), format!("TekWave {}", tekwave_core::VERSION));

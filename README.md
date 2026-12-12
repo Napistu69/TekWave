@@ -85,7 +85,7 @@ Run `TekWave.exe --diagnose` (or About, Run self-check). It tests project saving
 mixer, WAV/FLAC, loudness, EQ, waveform and spectrogram, FFmpeg safety, that no network code is built in,
 and the window settings, and saves a report to `%TEMP%\tekwave-diagnose.txt`.
 
-The portable zip also has `tekwave.exe`, a command-line tool: `tekwave render`, `tekwave info`,
+The portable zip also has `tekwave-cli.exe`, a command-line tool: `tekwave render`, `tekwave info`,
 `tekwave demo`, `tekwave diagnose`.
 
 ## Build from source
