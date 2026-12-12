@@ -15,10 +15,14 @@ fn main() {
         .arg(&manifest)
         .output();
     // An empty list makes the diagnose check fail loudly instead of passing silently.
-    let names = match res {
+    let lock = std::path::PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("../../Cargo.lock");
+    let mut names = match res {
         Ok(o) if o.status.success() => linked_names(&o.stdout, "tekwave-cli").unwrap_or_default(),
         _ => Vec::new(),
     };
+    if names.is_empty() {
+        names = linked_names_from_lock(&lock, "tekwave-cli").unwrap_or_default();
+    }
     std::fs::write(out, names.join("\n")).unwrap();
 }
 
@@ -45,5 +49,67 @@ fn linked_names(json: &[u8], root_name: &str) -> Option<Vec<String>> {
     let mut out: Vec<String> = seen.iter().filter_map(|id| names.get(id).map(|n| n.to_string())).collect();
     out.sort();
     out.dedup();
+    Some(out)
+}
+
+/// Fallback: walk Cargo.lock directly if `cargo metadata` is unavailable inside a locked CI build.
+fn linked_names_from_lock(lock_path: &std::path::Path, root_name: &str) -> Option<Vec<String>> {
+    let text = std::fs::read_to_string(lock_path).ok()?;
+    let mut deps_map: HashMap<String, Vec<String>> = HashMap::new();
+    let mut cur_name: Option<String> = None;
+    let mut in_deps = false;
+    for raw in text.lines() {
+        let line = raw.trim();
+        if line == "[[package]]" {
+            cur_name = None;
+            in_deps = false;
+            continue;
+        }
+        if let Some(rest) = line.strip_prefix("name = \"") {
+            if let Some(name) = rest.strip_suffix('"') {
+                cur_name = Some(name.to_string());
+                deps_map.entry(name.to_string()).or_default();
+            }
+            continue;
+        }
+        if line.starts_with("dependencies = [") {
+            in_deps = true;
+            if line.ends_with(']') {
+                in_deps = false;
+            }
+            continue;
+        }
+        if in_deps {
+            if line == "]" {
+                in_deps = false;
+                continue;
+            }
+            let trimmed = line.trim_end_matches(',').trim().trim_matches('"');
+            if let Some(dep_name) = trimmed.split_whitespace().next() {
+                if let Some(ref pkg) = cur_name {
+                    deps_map.entry(pkg.clone()).or_default().push(dep_name.to_string());
+                }
+            }
+        }
+    }
+    if !deps_map.contains_key(root_name) {
+        return None;
+    }
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut stack = vec![root_name.to_string()];
+    while let Some(pkg) = stack.pop() {
+        if !seen.insert(pkg.clone()) {
+            continue;
+        }
+        if let Some(children) = deps_map.get(&pkg) {
+            for c in children {
+                if !seen.contains(c) {
+                    stack.push(c.clone());
+                }
+            }
+        }
+    }
+    let mut out: Vec<String> = seen.into_iter().collect();
+    out.sort();
     Some(out)
 }
