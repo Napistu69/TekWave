@@ -1,0 +1,60 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "TekWave",
+  "mainBinaryName": "TekWave",
+  "version": "0.1.0",
+  "identifier": "ae.overseer.tekwave",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "withGlobalTauri": false,
+    "windows": [
+      {
+        "label": "main",
+        "title": "TekWave",
+        "width": 1600,
+        "height": 960,
+        "minWidth": 1100,
+        "minHeight": 680,
+        "center": true,
+        "visible": true,
+        "decorations": false,
+        "shadow": false,
+        "dragDropEnabled": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src ipc: http://ipc.localhost; media-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'self'; form-action 'none'; worker-src 'self' blob:"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "nsis"
+    ],
+    "category": "Music",
+    "shortDescription": "Offline multitrack audio editor",
+    "longDescription": "TekWave is a fully offline multitrack audio editor for podcasts, voice and music. Record, cut, split, trim, fade and mix tracks, clean them with EQ and loudness tools, and export WAV, FLAC or (with FFmpeg) MP3, Opus, Ogg and M4A. Projects are plain JSON plus ordinary audio files. No account, no cloud, no telemetry. MIT licensed.",
+    "copyright": "MIT License, 2026 Napištu / TekTribe",
+    "publisher": "TekTribe",
+    "homepage": "https://overseer.ae",
+    "licenseFile": "../LICENSE",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "installerIcon": "icons/icon.ico"
+      }
+    }
+  }
+}

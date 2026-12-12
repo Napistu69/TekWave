@@ -1,0 +1,293 @@
+//! Bridge tests: every command path the window uses, without a window or a sound card.
+use super::*;
+use serde_json::json;
+use tekwave_core::audio::sine;
+
+fn state(dir: &Path) -> AppState {
+    AppState::new(dir.to_path_buf(), Settings::default()).unwrap()
+}
+
+fn tone_file(dir: &Path, name: &str) -> PathBuf {
+    let p = dir.join(name);
+    tekwave_io::export(&sine(44100, 2, 440.0, 0.25, 44100), &p, ExportFormat::Wav16, None).unwrap();
+    p
+}
+
+#[test]
+fn diagnose_passes_with_the_real_config() {
+    let r = diagnose();
+    println!("{}", r.to_text());
+    assert!(r.ok, "{}", r.to_text());
+    assert_eq!(r.checks.len(), 10);
+    assert!(LINKED_CRATES.lines().count() > 50, "linked crate list is empty");
+    assert!(LINKED_CRATES.lines().any(|l| l == "tauri"));
+}
+
+#[test]
+fn config_is_offline_and_frameless() {
+    check_window_config(TAURI_CONF, CAPABILITIES).unwrap();
+    let v: serde_json::Value = serde_json::from_str(TAURI_CONF).unwrap();
+    assert_eq!(v["mainBinaryName"], json!("TekWave"));
+    assert_eq!(v["bundle"]["targets"], json!(["nsis"]));
+    let bad_caps = CAPABILITIES.replace("\"dialog:allow-open\"", "\"opener:default\"");
+    assert!(check_window_config(TAURI_CONF, &bad_caps).is_err());
+    let bad_conf = TAURI_CONF.replace("\"decorations\": false", "\"decorations\": true");
+    assert!(check_window_config(&bad_conf, CAPABILITIES).is_err());
+}
+
+#[test]
+fn only_our_own_links_open() {
+    assert!(check_link("https://github.com/Napistu69/TekWave").is_ok());
+    assert!(check_link("https://overseer.ae").is_ok());
+    for bad in ["https://evil.example", "http://overseer.ae", "file:///C:/Windows/system32/calc.exe", "https://github.com/Napistu69/TekWave/../../x", ""] {
+        assert!(check_link(bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn settings_default_offline_and_round_trip() {
+    let d = tempfile::tempdir().unwrap();
+    let st = state(d.path());
+    let s = st.get_settings().unwrap();
+    assert_eq!(s.theme, "ember");
+    assert!(!s.update_check, "update check must be off by default");
+    let mut s2 = s.clone();
+    s2.theme = "Jungle".into();
+    s2.font_size = 99;
+    s2.custom.accent = Some("#00FF7F".into());
+    let saved = st.save_settings(s2).unwrap();
+    assert_eq!(saved.theme, "jungle");
+    assert_eq!(saved.font_size, 24);
+    assert_eq!(saved.custom.accent.as_deref(), Some("#00ff7f"));
+    assert_eq!(Settings::load(&d.path().join("settings.json")), saved);
+}
+
+#[test]
+fn window_json_shapes_deserialize() {
+    let e: Edit = serde_json::from_value(json!({"op": "split", "clips": [], "at": 1000})).unwrap();
+    assert_eq!(e, Edit::Split { clips: vec![], at: 1000 });
+    let e: Edit = serde_json::from_value(json!({"op": "set_track", "track": "t1", "mute": true})).unwrap();
+    assert!(matches!(e, Edit::SetTrack { mute: Some(true), .. }));
+    let fx: ClipFx = serde_json::from_value(json!({"kind": "normalize_lufs", "lufs": -16.0})).unwrap();
+    assert_eq!(fx, ClipFx::NormalizeLufs { lufs: -16.0 });
+    let fx: ClipFx = serde_json::from_value(json!({"kind": "fade", "edge": "out", "len": 4800})).unwrap();
+    assert!(matches!(fx, ClipFx::Fade { len: 4800, .. }));
+    let req: ExportRequest = serde_json::from_value(json!({"path": "x.wav", "format": "wav24", "lufs": -16.0})).unwrap();
+    assert_eq!(req.lufs, Some(-16.0));
+    let d = tempfile::tempdir().unwrap();
+    let st = state(d.path());
+    let t = serde_json::to_value(st.transport().unwrap()).unwrap();
+    for k in ["position", "rate", "playing", "recording", "loopOn", "master", "input"] {
+        assert!(t.get(k).is_some(), "{k} missing from {t}");
+    }
+    assert!(t["master"].get("clipped").is_some());
+    let v = serde_json::to_value(st.view().unwrap()).unwrap();
+    for k in ["project", "history", "length", "loaded", "problems"] {
+        assert!(v.get(k).is_some(), "{k} missing");
+    }
+}
+
+#[test]
+fn demo_edit_undo_redo_and_effects() {
+    let d = tempfile::tempdir().unwrap();
+    let st = state(d.path());
+    let v = st.create_demo().unwrap();
+    assert_eq!(v.project.tracks.len(), 3);
+    assert_eq!(v.loaded.len(), 3, "{:?}", v.problems);
+    assert!(!v.history.can_undo);
+    let before = v.project.clone();
+    let clip = v.project.clips[0].id.clone();
+    let mid = v.project.clips[0].pos + v.project.clips[0].len / 2;
+    let r = st.apply_edit(&Edit::Split { clips: vec![clip.clone()], at: mid }).unwrap();
+    assert_eq!(r.view.project.clips.len(), 4);
+    st.apply_edit(&Edit::DeleteClips { clips: r.outcome.select.clone(), ripple: true }).unwrap();
+    st.apply_edit(&Edit::SetTrack { track: before.tracks[0].id.clone(), name: None, gain_db: Some(-3.0), pan: Some(-0.5), mute: Some(true), solo: None, arm: None, color: None, view: None }).unwrap();
+    st.undo().unwrap();
+    st.undo().unwrap();
+    let back = st.undo().unwrap();
+    assert_eq!(back.project, before, "three undos return to the demo exactly");
+    let fwd = st.redo().unwrap();
+    assert_eq!(fwd.project.clips.len(), 4);
+
+    let fx = st.apply_clip_dsp(std::slice::from_ref(&clip), &ClipFx::Reverse).unwrap();
+    let c = fx.view.project.clip(&clip).unwrap();
+    assert_ne!(c.asset, before.clips[0].asset, "processed audio is a new file; the original stays");
+    st.apply_clip_dsp(std::slice::from_ref(&clip), &ClipFx::Fade { edge: tekwave_core::project::Edge::In, len: 4800, curve: Default::default() }).unwrap();
+    st.apply_clip_dsp(std::slice::from_ref(&clip), &ClipFx::NormalizePeak { db: -1.0 }).unwrap();
+    let m = st.measure_loudness(Some(&clip)).unwrap();
+    assert!((m.sample_peak_db + 1.0).abs() < 0.05, "{m:?}");
+    assert!(st.apply_clip_dsp(&[], &ClipFx::Reverse).is_err());
+}
+
+#[test]
+fn import_peaks_spectrogram_export_save_and_reopen() {
+    let d = tempfile::tempdir().unwrap();
+    let st = state(d.path());
+    let src = tone_file(d.path(), "tone.wav");
+    let r = st.import_audio(&[src, d.path().join("missing.wav")], None, 0).unwrap();
+    assert_eq!(r.clips.len(), 1);
+    assert_eq!(r.errors.len(), 1);
+    let rate = r.view.project.sample_rate;
+    assert_eq!(rate, 48000);
+    let clip = r.view.project.clip(&r.clips[0]).unwrap().clone();
+    assert!(clip.len.abs_diff(48000) <= 2, "44.1 kHz file conformed to the 48 kHz project: {}", clip.len);
+
+    let pk = st.waveform_peaks(&clip.asset, 0, 0, clip.len, 3840).unwrap();
+    assert_eq!(pk.len(), 3840 * 3);
+    let max = pk.chunks(3).map(|c| c[1]).fold(0.0f32, f32::max);
+    assert!((max - 0.25).abs() < 0.01, "{max}");
+    let sp = st.spectrogram(&clip.asset, 0, clip.len, 200, Some(64)).unwrap();
+    assert_eq!(u32::from_le_bytes(sp[0..4].try_into().unwrap()), 200);
+    assert_eq!(u32::from_le_bytes(sp[4..8].try_into().unwrap()), 64);
+    assert_eq!(sp.len(), 8 + 200 * 64);
+
+    let out = d.path().join("mix");
+    let rep = st.export_mixdown(&ExportRequest { path: out.display().to_string(), format: "wav24".into(), lufs: Some(-16.0), ..Default::default() }).unwrap();
+    assert!(rep.path.ends_with("mix.wav"));
+    let back = tekwave_io::decode_file(Path::new(&rep.path)).unwrap();
+    let l = loudness::measure(&back).integrated_lufs.unwrap();
+    assert!((l + 16.0).abs() < 0.3, "{l}");
+    let flac = st.export_mixdown(&ExportRequest { path: d.path().join("mix.flac").display().to_string(), format: "flac16".into(), peak_db: Some(-1.0), ..Default::default() }).unwrap();
+    assert!(Path::new(&flac.path).is_file());
+    assert!(st.export_mixdown(&ExportRequest { path: "x".into(), format: "bogus".into(), ..Default::default() }).is_err());
+    let ff = st.check_ffmpeg();
+    assert!(ff.formats.iter().any(|f| f == "flac24"));
+
+    assert!(st.save_project().is_err(), "a new project asks where to save first");
+    let folder = d.path().join("Show.tekwave");
+    st.save_project_as(&folder).unwrap();
+    assert!(!st.view().unwrap().history.dirty);
+    let zip = d.path().join("Show.tekwave.zip");
+    st.save_project_as(&zip).unwrap();
+    let project = st.view().unwrap().project;
+    let st2 = state(&d.path().join("second"));
+    assert_eq!(st2.open_project(&folder).unwrap().project, project);
+    let z = st2.open_project(&zip).unwrap();
+    assert_eq!(z.project, project);
+    assert_eq!(z.loaded.len(), 1);
+    assert_eq!(st2.get_settings().unwrap().recent[0], zip.display().to_string());
+}
+
+#[test]
+fn transport_without_a_sound_card_stays_safe() {
+    let d = tempfile::tempdir().unwrap();
+    let st = state(d.path());
+    let t = st.set_loop(true, 1000, 48000).unwrap();
+    assert!(t.loop_on && t.loop_start == 1000 && t.loop_end == 48000);
+    let t = st.set_loop(true, 500, 500).unwrap();
+    assert!(!t.loop_on, "an empty loop is switched off");
+    st.seek(2400).unwrap();
+    let t = st.pause().unwrap();
+    assert!(!t.playing && !t.recording);
+    assert!(st.record_stop().is_err(), "stopping when not recording is a plain error");
+    // Play may or may not find a device on a CI runner; it must never panic.
+    let _ = st.play();
+    st.stop().unwrap();
+    let nv = st.new_project(Some("  ".into()), Some(44100)).unwrap();
+    assert_eq!(nv.project.sample_rate, 44100);
+    assert_eq!(nv.project.name, "Untitled");
+    assert_eq!(nv.project.tracks.len(), 1);
+}
+
+#[test]
+fn whole_mix_loudness_is_measured() {
+    let d = tempfile::tempdir().unwrap();
+    let st = state(d.path());
+    st.create_demo().unwrap();
+    let t = std::time::Instant::now();
+    let m = st.measure_loudness(None).unwrap();
+    println!("mix {:?} in {:?}", m, t.elapsed());
+    let l = m.integrated_lufs.expect("the demo mix is loud enough to measure");
+    assert!((-40.0..0.0).contains(&l), "{l}");
+    let j = serde_json::to_value(m).unwrap();
+    assert!(j["integratedLufs"].is_number(), "{j}");
+}
+
+/// Field names of a TypeScript interface in src/lib/types.ts (top level only).
+fn ts_fields(src: &str, name: &str) -> Vec<String> {
+    let start = src.find(&format!("export interface {name} {{")).unwrap_or_else(|| panic!("{name} missing from types.ts")) + format!("export interface {name} {{").len();
+    let (mut depth, mut out, mut word, mut prev_word) = (0i32, Vec::new(), String::new(), String::new());
+    for ch in src[start..].chars() {
+        match ch {
+            '{' | '<' | '[' | '(' => depth += 1,
+            '}' | '>' | ']' | ')' if depth == 0 && ch == '}' => break,
+            '}' | '>' | ']' | ')' => depth -= 1,
+            _ => {}
+        }
+        if ch.is_alphanumeric() || ch == '_' {
+            word.push(ch);
+            continue;
+        }
+        if !word.is_empty() {
+            prev_word = std::mem::take(&mut word);
+        }
+        if depth == 0 && (ch == ':' || ch == '?') && !prev_word.is_empty() {
+            if !out.contains(&prev_word) {
+                out.push(prev_word.clone());
+            }
+            prev_word.clear();
+        } else if !ch.is_whitespace() {
+            prev_word.clear();
+        }
+    }
+    out.sort();
+    out
+}
+
+fn json_keys(v: &serde_json::Value) -> Vec<String> {
+    let mut k: Vec<String> = v.as_object().expect("an object").keys().cloned().collect();
+    k.sort();
+    k
+}
+
+/// The window's TypeScript types must name exactly the fields Rust sends.
+#[test]
+fn types_ts_matches_what_rust_sends() {
+    const TYPES: &str = include_str!("../../src/lib/types.ts");
+    let d = tempfile::tempdir().unwrap();
+    let st = state(d.path());
+    let v = st.create_demo().unwrap();
+    let clip = v.project.clips[0].id.clone();
+    let edit = st.apply_edit(&Edit::Split { clips: vec![clip.clone()], at: v.project.clips[0].pos + 100 }).unwrap();
+    let fx = st.apply_clip_dsp(std::slice::from_ref(&clip), &ClipFx::Reverse).unwrap();
+    let src = tone_file(d.path(), "t.wav");
+    let imp = st.import_audio(&[src], None, 0).unwrap();
+    let exp = st.export_mixdown(&ExportRequest { path: d.path().join("m.wav").display().to_string(), format: "wav16".into(), ..Default::default() }).unwrap();
+    let tr = st.transport().unwrap();
+    let r = diagnose();
+    let diag = DiagnoseSummary { ok: r.ok, passed: r.checks.iter().filter(|c| c.ok).count(), total: r.checks.len(), text: r.to_text() };
+    let dev = tekwave_engine::DeviceInfo { name: "x".into(), is_default: true, channels: 2, sample_rate: 48000 };
+    let out = OutputInfo { name: "x".into(), sample_rate: 48000, channels: 2, converting: false };
+    let cases: Vec<(&str, serde_json::Value)> = vec![
+        ("ProjectView", serde_json::to_value(&v).unwrap()),
+        ("HistoryState", serde_json::to_value(&v.history).unwrap()),
+        ("EditResult", serde_json::to_value(&edit).unwrap()),
+        ("Outcome", serde_json::to_value(&edit.outcome).unwrap()),
+        ("FxResult", serde_json::to_value(&fx).unwrap()),
+        ("ImportResult", serde_json::to_value(&imp).unwrap()),
+        ("ExportReport", serde_json::to_value(&exp).unwrap()),
+        ("Measurement", serde_json::to_value(exp.before).unwrap()),
+        ("TransportState", serde_json::to_value(&tr).unwrap()),
+        ("Meter", serde_json::to_value(&tr.master).unwrap()),
+        ("FfmpegStatus", serde_json::to_value(st.check_ffmpeg()).unwrap()),
+        ("DiagnoseSummary", serde_json::to_value(&diag).unwrap()),
+        ("DeviceList", serde_json::to_value(tekwave_engine::list_devices()).unwrap()),
+        ("DeviceInfo", serde_json::to_value(&dev).unwrap()),
+        ("OutputInfo", serde_json::to_value(&out).unwrap()),
+        ("Settings", serde_json::to_value(st.get_settings().unwrap()).unwrap()),
+        ("Track", serde_json::to_value(&v.project.tracks[0]).unwrap()),
+        ("Clip", serde_json::to_value(&v.project.clips[0]).unwrap()),
+        ("Fade", serde_json::to_value(&v.project.fades[0]).unwrap()),
+        ("Eq3", serde_json::to_value(v.project.effects[0].params).unwrap()),
+        ("Effect", serde_json::to_value(&v.project.effects[0]).unwrap()),
+        ("Marker", serde_json::to_value(&v.project.markers[0]).unwrap()),
+        ("Asset", serde_json::to_value(v.project.assets.values().next().unwrap()).unwrap()),
+    ];
+    for (name, val) in cases {
+        let rust = json_keys(&val);
+        let ts = ts_fields(TYPES, name);
+        let missing: Vec<&String> = rust.iter().filter(|k| !ts.contains(k)).collect();
+        let extra: Vec<&String> = ts.iter().filter(|k| !rust.contains(k)).collect();
+        assert!(missing.is_empty() && extra.is_empty(), "{name}: Rust sends {rust:?}, types.ts has {ts:?}");
+    }
+}

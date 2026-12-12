@@ -1,0 +1,135 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Tests and checks (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Linux libraries for Tauri and cpal
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libasound2-dev
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npm test
+      - run: npm run build
+      - name: License audit (npm and cargo)
+        run: python scripts/license_audit.py
+      - run: cargo test --workspace --locked
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: cargo deny check licenses
+        uses: EmbarkStudios/cargo-deny-action@v2
+        if: runner.os == 'Linux'
+        with:
+          command: check licenses bans
+
+  windows-package:
+    name: Windows (installer + portable zip)
+    needs: checks
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: npm ci
+      - name: Build installer (NSIS)
+        run: npx tauri build --bundles nsis
+      - name: Build the command-line tool
+        run: cargo build --release -p tekwave-cli --locked
+      - name: Installer, portable zip and checksums
+        shell: pwsh
+        run: |
+          $v = (Get-Content package.json | ConvertFrom-Json).version
+          if ("$env:GITHUB_REF_TYPE" -eq "tag" -and "$env:GITHUB_REF_NAME" -ne "v$v") { throw "Tag $env:GITHUB_REF_NAME does not match package.json version $v" }
+          New-Item -ItemType Directory release | Out-Null
+          $setup = "TekWave_${v}_x64-setup.exe"
+          $built = Get-ChildItem target/release/bundle/nsis -Filter *-setup.exe | Select-Object -First 1
+          if (-not $built) { throw "NSIS installer not found" }
+          Copy-Item $built.FullName "release/$setup"
+          $dir = "TekWave-$v-windows-portable"
+          New-Item -ItemType Directory $dir | Out-Null
+          $exe = "target/release/TekWave.exe"
+          if (-not (Test-Path $exe)) { $exe = "target/release/tekwave-app.exe" }
+          if (-not (Test-Path $exe)) { throw "TekWave.exe not found" }
+          Copy-Item $exe "$dir/TekWave.exe"
+          Copy-Item target/release/tekwave.exe "$dir/tekwave.exe"
+          Copy-Item README.md, LICENSE, NOTICE, THIRD_PARTY_NOTICES.md, CHANGELOG.md $dir
+          foreach ($f in @("TekWave.exe", "tekwave.exe", "README.md", "LICENSE", "THIRD_PARTY_NOTICES.md")) { if (-not (Test-Path "$dir/$f")) { throw "portable folder is missing $f" } }
+          Compress-Archive -Path $dir -DestinationPath "release/$dir.zip"
+          Push-Location release
+          $lines = Get-ChildItem -File | Sort-Object Name | ForEach-Object { "{0}  {1}" -f (Get-FileHash $_.Name -Algorithm SHA256).Hash.ToLower(), $_.Name }
+          Set-Content -Path "TekWave-$v-SHA256SUMS.txt" -Value $lines -Encoding ascii
+          Get-Content "TekWave-$v-SHA256SUMS.txt"
+          Pop-Location
+          foreach ($f in @($setup, "$dir.zip", "TekWave-$v-SHA256SUMS.txt")) { if (-not (Test-Path "release/$f")) { throw "missing release/$f" } }
+      - name: Self-check (--diagnose) from the unzipped portable exe
+        shell: pwsh
+        run: |
+          $v = (Get-Content package.json | ConvertFrom-Json).version
+          Expand-Archive "release/TekWave-$v-windows-portable.zip" -DestinationPath portable-check
+          $exe = Resolve-Path "portable-check/TekWave-$v-windows-portable/TekWave.exe"
+          $report = Join-Path $env:TEMP "tekwave-diagnose.txt"
+          if (Test-Path $report) { Remove-Item $report }
+          $p = Start-Process -FilePath $exe -ArgumentList '--diagnose' -Wait -PassThru -NoNewWindow
+          if (-not (Test-Path $report)) { throw "no diagnose report at $report" }
+          Get-Content $report
+          if ($p.ExitCode -ne 0) { throw "--diagnose exited with $($p.ExitCode)" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tekwave-windows
+          path: release/*
+
+  release:
+    name: Upload release assets
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [checks, windows-package]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: tekwave-windows
+          path: release
+      - name: Create the release (never replaces an existing release)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          ls -l release
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $TAG already exists. Releases are never overwritten; bump the version instead." >&2
+            exit 1
+          fi
+          gh release create "$TAG" release/* --repo "$GITHUB_REPOSITORY" --title "TekWave ${TAG#v}" --notes "See CHANGELOG.md. Windows: TekWave_${TAG#v}_x64-setup.exe (installer) or TekWave-${TAG#v}-windows-portable.zip (no install). Check downloads against TekWave-${TAG#v}-SHA256SUMS.txt."

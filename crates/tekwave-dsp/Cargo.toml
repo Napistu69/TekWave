@@ -1,0 +1,13 @@
+[package]
+name = "tekwave-dsp"
+description = "TekWave DSP: fades, 3-band EQ, normalize, EBU R128 loudness, and the stereo track mixer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+tekwave-core = { path = "../tekwave-core" }
+ebur128 = "0.1.11"
+serde = { version = "1.0.230", features = ["derive"] }

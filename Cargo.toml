@@ -1,0 +1,21 @@
+[workspace]
+resolver = "2"
+members = ["crates/tekwave-core", "crates/tekwave-io", "crates/tekwave-dsp", "crates/tekwave-engine", "crates/tekwave-cli", "src-tauri"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+authors = ["Napištu / TekTribe"]
+repository = "https://github.com/Napistu69/TekWave"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+panic = "abort"
+strip = true
+
+# DSP and codecs are slow unoptimised; keep tests and --diagnose quick in debug builds too.
+[profile.dev.package."*"]
+opt-level = 3

@@ -1,0 +1,80 @@
+// Shapes shared with src-tauri. Project fields are snake_case (project.json v1);
+// command results and settings are camelCase.
+
+export type Edge = "in" | "out";
+export type Curve = "linear" | "equal_power";
+export type TrackView = "wave" | "spectrogram";
+
+export interface Asset { file: string; hash: string; rate: number; channels: number; frames: number; origin: { kind: string; name: string } }
+export interface Track { id: string; name: string; gain_db: number; pan: number; mute: boolean; solo: boolean; arm: boolean; color: string; view: TrackView }
+export interface Clip { id: string; track: string; asset: string; pos: number; src_start: number; len: number; gain_db: number; name: string }
+export interface Fade { clip: string; edge: Edge; len: number; curve: Curve }
+export interface Eq3 { low_freq: number; low_gain_db: number; mid_freq: number; mid_gain_db: number; mid_q: number; high_freq: number; high_gain_db: number }
+export interface Effect { id: string; target: string; kind: "eq3"; enabled: boolean; params: Eq3 }
+export interface Marker { id: string; pos: number; text: string }
+export interface Project {
+  format: string; version: number; name: string; sample_rate: number;
+  assets: Record<string, Asset>; tracks: Track[]; clips: Clip[]; fades: Fade[]; effects: Effect[]; markers: Marker[];
+  master: { gain_db: number }; next_id: number;
+}
+export interface HistoryState { canUndo: boolean; canRedo: boolean; undoLabel: string | null; redoLabel: string | null; dirty: boolean; steps: number }
+export interface ProjectView { project: Project; history: HistoryState; path: string | null; saveKind: "folder" | "zip" | null; length: number; loaded: string[]; problems: string[] }
+export interface Outcome { select: string[]; created: string[] }
+export interface EditResult { view: ProjectView; outcome: Outcome }
+export interface ImportResult { view: ProjectView; clips: string[]; errors: string[] }
+export interface FxResult { view: ProjectView; note: string }
+
+/** Non-destructive edits, as in crates/tekwave-core/src/edit.rs. */
+export type Edit =
+  | { op: "rename"; name: string }
+  | { op: "add_track"; name?: string | null; index?: number | null }
+  | { op: "remove_track"; track: string }
+  | { op: "move_track"; track: string; to: number }
+  | { op: "set_track"; track: string; name?: string; gain_db?: number; pan?: number; mute?: boolean; solo?: boolean; arm?: boolean; color?: string; view?: TrackView }
+  | { op: "move_clips"; clips: string[]; delta: number; track_offset?: number }
+  | { op: "trim_clip"; clip: string; edge: Edge; to: number }
+  | { op: "split"; clips: string[]; at: number }
+  | { op: "delete_clips"; clips: string[]; ripple?: boolean }
+  | { op: "duplicate_clips"; clips: string[] }
+  | { op: "set_clip_gain"; clips: string[]; gain_db: number }
+  | { op: "set_fade"; clip: string; edge: Edge; len: number; curve?: Curve }
+  | { op: "add_marker"; pos: number; text?: string }
+  | { op: "move_marker"; marker: string; pos: number }
+  | { op: "rename_marker"; marker: string; text: string }
+  | { op: "remove_marker"; marker: string }
+  | { op: "set_effect"; target: string; enabled: boolean; params: Eq3 }
+  | { op: "remove_effect"; target: string }
+  | { op: "set_master_gain"; gain_db: number }
+  | { op: "batch"; label: string; edits: Edit[] };
+
+/** Destructive clip processing: writes new audio files; the originals stay in the project folder. */
+export type ClipFx =
+  | { kind: "reverse" }
+  | { kind: "silence"; start?: number | null; end?: number | null }
+  | { kind: "gain"; db: number }
+  | { kind: "normalize_peak"; db: number }
+  | { kind: "normalize_lufs"; lufs: number }
+  | { kind: "eq"; params: Eq3 }
+  | { kind: "fade"; edge: Edge; len: number; curve?: Curve };
+
+export interface Measurement { integratedLufs: number | null; samplePeakDb: number; truePeakDb: number }
+export interface ExportRequest { path: string; format: string; lufs?: number | null; peakDb?: number | null; start?: number | null; end?: number | null }
+export interface ExportReport { path: string; format: string; seconds: number; before: Measurement; after: Measurement; gainDb: number; peakLimited: boolean; skipped: string[] }
+export interface FfmpegStatus { found: boolean; path: string | null; version: string | null; formats: string[] }
+export interface DeviceInfo { name: string; isDefault: boolean; channels: number; sampleRate: number }
+export interface DeviceList { host: string; inputs: DeviceInfo[]; outputs: DeviceInfo[] }
+export interface OutputInfo { name: string; sampleRate: number; channels: number; converting: boolean }
+export interface Meter { peak: [number, number]; rms: [number, number]; clipped: boolean }
+export interface TransportState {
+  position: number; rate: number; length: number; playing: boolean; recording: boolean; recordedFrames: number;
+  loopOn: boolean; loopStart: number; loopEnd: number; master: Meter; input: Meter; output: OutputInfo | null;
+}
+export interface DiagnoseSummary { ok: boolean; passed: number; total: number; text: string }
+
+export type ThemeName = "ember" | "jungle" | "custom";
+export interface CustomColors { text: string | null; accent: string | null; background: string | null; button: string | null }
+export interface Settings {
+  theme: ThemeName; custom: CustomColors; fontFamily: string; fontSize: number; defaultSampleRate: number;
+  rippleDefault: boolean; snap: boolean; ffmpegPath: string; updateCheck: boolean; inputDevice: string; outputDevice: string;
+  rememberRecent: boolean; recent: string[];
+}

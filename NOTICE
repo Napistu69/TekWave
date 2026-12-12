@@ -1,0 +1,47 @@
+TekWave
+Copyright (c) 2026 TekTribe / Napištu
+Licensed under the MIT License (see LICENSE).
+
+TekWave is built from open-source parts. Each keeps its own licence. The full
+list is produced by "npm run license-audit" (scripts/license_audit.py), saved
+to docs/license-audit.txt; the parts shipped inside the app are listed in
+THIRD_PARTY_NOTICES.md. "cargo deny check licenses" (deny.toml) checks the
+Rust side again.
+
+Summary of the audit for 0.1.0
+------------------------------
+- 529 Rust crates (414 shipped in the app) and 85 npm packages (6 bundled
+  into the app window).
+- No GPL, AGPL, LGPL or SSPL code linked in. No proprietary package. No
+  unknown licence. Where a crate offers LGPL as one choice among MIT/Apache,
+  TekWave uses the MIT/Apache choice.
+- No ASIO (Steinberg SDK), JACK, MIDI, LAME or FFmpeg library is compiled in.
+  FFmpeg is optional: if you install it yourself, TekWave runs it as a separate
+  program with local files only (-protocol_whitelist file,pipe).
+- No network or telemetry code in the app.
+
+Main components
+---------------
+- cpal (sound devices, WASAPI shared mode): Apache-2.0. https://github.com/RustAudio/cpal
+- Symphonia (decoding WAV, FLAC, MP3, AAC, ALAC, Vorbis, AIFF): MPL-2.0.
+  https://github.com/pdeljanov/Symphonia
+- flacenc (FLAC export): Apache-2.0. hound (WAV): Apache-2.0.
+- rubato (resampling), realfft (spectrogram), ebur128 (loudness), rtrb
+  (real-time queues), blake3, zip, serde: MIT and/or Apache-2.0.
+- Tauri 2 and its plugins: MIT OR Apache-2.0. https://tauri.app
+- React 19: MIT. Lucide icons (lucide-react): ISC. https://lucide.dev
+
+Mozilla Public License 2.0 parts (shipped, unmodified)
+-------------------------------------------------------
+MPL-2.0 is file-level copyleft: it covers only these crates' own files, which
+TekWave uses unchanged. Source is at the links below. Licence text:
+https://mozilla.org/MPL/2.0/
+
+- symphonia 0.6.1 and its symphonia-* crates   https://github.com/pdeljanov/Symphonia
+- cssparser 0.38.0, cssparser-macros 0.7.1     https://github.com/servo/rust-cssparser
+- selectors 0.41.0                             https://github.com/servo/stylo
+- dtoa-short 0.3.5                             https://github.com/upsuper/dtoa-short
+- option-ext 0.2.0                             https://github.com/soc/option-ext
+
+lightningcss (MPL-2.0) is used only by the build tool (Vite). It is not part
+of the app.

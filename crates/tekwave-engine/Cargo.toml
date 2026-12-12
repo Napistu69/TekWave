@@ -1,0 +1,22 @@
+[package]
+name = "tekwave-engine"
+description = "TekWave real-time engine: playback, transport, metering and crash-safe recording (cpal, WASAPI shared mode; no ASIO)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+tekwave-core = { path = "../tekwave-core" }
+tekwave-dsp = { path = "../tekwave-dsp" }
+# default-features = false keeps cpal's "asio" feature (Steinberg SDK, GPLv3 or proprietary) OFF.
+# Windows uses WASAPI shared mode; Linux uses ALSA; macOS uses CoreAudio.
+cpal = { version = "0.18.2", default-features = false }
+rtrb = "0.4.1"
+hound = "3.5.1"
+serde = { version = "1.0.230", features = ["derive"] }
+
+[dev-dependencies]
+tempfile = "3.27.0"
+tekwave-io = { path = "../tekwave-io" }

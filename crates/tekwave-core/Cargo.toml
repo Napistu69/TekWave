@@ -1,0 +1,18 @@
+[package]
+name = "tekwave-core"
+description = "TekWave project model: project.json v1, non-destructive edits, undo/redo, peaks and spectrograms"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+realfft = "3.5.1"
+blake3 = { version = "1", default-features = false, features = ["std"] }
+zip = { version = "9.9.0", default-features = false }
+
+[dev-dependencies]
+tempfile = "3.27.0"

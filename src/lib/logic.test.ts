@@ -1,0 +1,118 @@
+import { describe, expect, it } from "vitest";
+import libRs from "../../src-tauri/src/lib.rs?raw";
+import { COMMANDS } from "./api";
+import { dbText, fileName, meterFill, timecode, toDb } from "./format";
+import { SHORTCUTS, shortcutFor } from "./shortcuts";
+import { DEFAULT_SETTINGS, THEMES, normalizeSettings, resolveTheme, themeKey } from "./theme";
+import { RULER_H, fitZoom, frameToX, hitTest, samplesPerColumn, snap, tilesFor, xToFrame, zoomAround, type View } from "./timeline";
+import type { Project } from "./types";
+
+const v: View = { pxPerSec: 100, scroll: 0, rate: 48000, trackH: 100 };
+
+function project(): Project {
+  return {
+    format: "tekwave-project", version: 1, name: "t", sample_rate: 48000,
+    assets: { a1: { file: "audio/a.wav", hash: "h", rate: 48000, channels: 2, frames: 480000, origin: { kind: "import", name: "a.wav" } } },
+    tracks: [{ id: "t1", name: "One", gain_db: 0, pan: 0, mute: false, solo: false, arm: false, color: "#E5573B", view: "wave" }, { id: "t2", name: "Two", gain_db: 0, pan: 0, mute: false, solo: false, arm: false, color: "#D9A441", view: "wave" }],
+    clips: [{ id: "c1", track: "t1", asset: "a1", pos: 48000, src_start: 0, len: 96000, gain_db: 0, name: "c1" }],
+    fades: [], effects: [], markers: [{ id: "m1", pos: 240000, text: "x" }], master: { gain_db: 0 }, next_id: 5,
+  };
+}
+
+describe("window and Rust stay in step", () => {
+  it("every command the window calls is registered in lib.rs", () => {
+    const handler = libRs.slice(libRs.indexOf("generate_handler!["));
+    for (const c of COMMANDS) expect(handler, c).toMatch(new RegExp("\\b" + c + "\\b"));
+    for (const c of COMMANDS) expect(libRs, c).toContain("fn " + c + "(");
+  });
+});
+
+describe("format", () => {
+  it("timecode is MM:SS.mmm", () => {
+    expect(timecode(0, 48000)).toBe("00:00.000");
+    expect(timecode(48000 * 61.5, 48000)).toBe("01:01.500");
+    expect(timecode(44100 * 3600, 44100)).toBe("60:00.000");
+    expect(timecode(-5, 48000)).toBe("00:00.000");
+  });
+  it("levels", () => {
+    expect(toDb(1)).toBeCloseTo(0);
+    expect(toDb(0)).toBe(-90);
+    expect(meterFill(1)).toBe(1);
+    expect(meterFill(0)).toBe(0);
+    expect(dbText(3)).toBe("+3.0 dB");
+    expect(dbText(-200)).toBe("-inf dB");
+    expect(fileName("C:\\Music\\Show.tekwave")).toBe("Show.tekwave");
+  });
+});
+
+describe("themes", () => {
+  it("Ember is the default and is named simply Ember", () => {
+    expect(DEFAULT_SETTINGS.theme).toBe("ember");
+    expect(THEMES.ember.label).toBe("Ember");
+    expect(themeKey("TekTribe Ember")).toBe("ember");
+    expect(DEFAULT_SETTINGS.updateCheck).toBe(false);
+  });
+  it("Jungle uses the agreed colours", () => {
+    const j = resolveTheme({ ...DEFAULT_SETTINGS, theme: "jungle" });
+    expect(j.text).toBe("#ffffff");
+    expect(j.accent).toBe("#005500");
+    expect(j.bg3).toBe("#00aa00");
+    expect(j.button).toBe("#00ff7f");
+  });
+  it("custom colours apply only to the custom theme and are cleaned", () => {
+    const s = normalizeSettings({ theme: "custom", custom: { text: "#ABCDEF", accent: "nope", background: null, button: null }, fontSize: 99 });
+    expect(s.custom.text).toBe("#abcdef");
+    expect(s.custom.accent).toBeNull();
+    expect(s.fontSize).toBe(24);
+    expect(resolveTheme(s).text).toBe("#abcdef");
+    expect(resolveTheme({ ...s, theme: "ember" }).text).toBe(THEMES.ember.vars.text);
+  });
+});
+
+describe("timeline geometry", () => {
+  it("frames and pixels round-trip", () => {
+    expect(frameToX(48000, v)).toBe(100);
+    expect(xToFrame(100, v)).toBe(48000);
+    expect(xToFrame(-50, v)).toBe(0);
+  });
+  it("hit testing finds edges, body and fade handles", () => {
+    const p = project();
+    const y = RULER_H + 50;
+    expect(hitTest(p, 101, y, v)?.zone).toBe("in");
+    expect(hitTest(p, 299, y, v)?.zone).toBe("out");
+    expect(hitTest(p, 200, y, v)?.zone).toBe("body");
+    expect(hitTest(p, 100, RULER_H + 5, v)?.zone).toBe("fade_in");
+    expect(hitTest(p, 50, y, v)).toBeNull();
+    expect(hitTest(p, 200, RULER_H + 150, v)).toBeNull();
+  });
+  it("snaps within 8 px only", () => {
+    expect(snap(48000 + 2000, [48000], v)).toBe(48000);
+    expect(snap(48000 + 6000, [48000], v)).toBe(54000);
+  });
+  it("tiles and zoom", () => {
+    expect(samplesPerColumn(0.3)).toBe(1);
+    expect(samplesPerColumn(300)).toBe(256);
+    expect(tilesFor(0, 1024 * 256 * 2 + 1, 256)).toEqual([0, 1, 2]);
+    const z = zoomAround(v, 2, 200);
+    expect(z.pxPerSec).toBe(200);
+    expect(z.scroll).toBeCloseTo(1);
+    expect(fitZoom(48000 * 100, 48000, 1050).pxPerSec).toBeCloseTo(10);
+  });
+});
+
+describe("shortcuts", () => {
+  const k = (key: string, mods: Partial<{ ctrlKey: boolean; shiftKey: boolean }> = {}) => shortcutFor({ key, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, ...mods });
+  it("map the documented keys", () => {
+    expect(k(" ")).toBe("play");
+    expect(k("R")).toBe("record");
+    expect(k("s")).toBe("split");
+    expect(k("Delete")).toBe("delete");
+    expect(k("Delete", { shiftKey: true })).toBe("rippleDelete");
+    expect(k("d", { ctrlKey: true })).toBe("duplicate");
+    expect(k("z", { ctrlKey: true })).toBe("undo");
+    expect(k("y", { ctrlKey: true })).toBe("redo");
+    expect(k("+")).toBe("zoomIn");
+    expect(k("-")).toBe("zoomOut");
+    expect(new Set(SHORTCUTS.map((s) => s.action)).size).toBe(SHORTCUTS.length);
+  });
+});

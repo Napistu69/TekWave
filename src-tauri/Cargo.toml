@@ -1,0 +1,40 @@
+[package]
+name = "tekwave"
+description = "TekWave: an offline, MIT-licensed multitrack audio editor"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+default-run = "tekwave-app"
+
+[lib]
+name = "tekwave_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[[bin]]
+name = "tekwave-app"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+serde_json = "1"
+
+[dependencies]
+tekwave-core = { path = "../crates/tekwave-core" }
+tekwave-dsp = { path = "../crates/tekwave-dsp" }
+tekwave-io = { path = "../crates/tekwave-io" }
+tekwave-engine = { path = "../crates/tekwave-engine" }
+tekwave-cli = { path = "../crates/tekwave-cli" }
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-single-instance = "2"
+tauri-plugin-opener = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+tempfile = "3"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_System_Console", "Win32_Graphics_Dwm", "Win32_Foundation"] }
