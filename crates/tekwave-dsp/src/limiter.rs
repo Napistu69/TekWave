@@ -1,17 +1,19 @@
 //! True-peak brickwall limiter (clean-room, from the textbook look-ahead design):
-//! 1. A 4x oversampled detector (our own 48-tap windowed-sinc interpolator, 12 taps per phase,
-//!    Kaiser window) estimates the peak between samples, as ITU-R BS.1770 describes for metering.
+//! 1. An 8x oversampled detector (our own windowed-sinc interpolator, 64 taps per phase, Kaiser
+//!    window, with a parabola fitted at each local top) estimates the peak between samples,
+//!    finer than the 4x ITU-R BS.1770 meter.
 //! 2. Required gain r = min(1, ceiling / peak) for each sample (both neighbouring intervals).
 //! 3. Sliding minimum of r over the look-ahead window W, then a one-pole release, then a moving
 //!    average of length W, so the gain is already down when the peak arrives and never exceeds r.
-//! 4. The audio is delayed by W + 5 samples (the detector needs 6 samples of future) and
+//! 4. The audio is delayed by W + 31 samples (the detector needs 32 samples of future) and
 //!    multiplied by that gain. Channels are linked, so the stereo image never shifts.
 use std::f64::consts::PI;
 
 use tekwave_core::fx::Limiter;
 
-const TAPS: usize = 12; // per phase
-const CENTRE: usize = 6; // samples of future the detector needs
+const OS: usize = 8; // detector oversampling
+const HALF: usize = 32; // samples of future the detector needs
+const TAPS: usize = 2 * HALF; // per phase
 
 fn bessel_i0(x: f64) -> f64 {
     let (mut sum, mut term, mut k) = (1.0, 1.0, 1.0);
@@ -23,17 +25,18 @@ fn bessel_i0(x: f64) -> f64 {
     sum
 }
 
-/// Interpolation taps for positions m + p/4 (p = 1, 2, 3) from samples m-5 ..= m+6.
-pub fn interpolator() -> [[f64; TAPS]; 3] {
-    let beta = 6.0;
-    let mut h = [[0.0; TAPS]; 3];
-    for p in 1..=3 {
-        let t = p as f64 / 4.0;
+/// Interpolation taps for positions m + p/OS (p = 1 .. OS-1) from samples m-(HALF-1) ..= m+HALF.
+/// Each phase is normalised to unity gain at DC.
+pub fn interpolator() -> [[f64; TAPS]; OS - 1] {
+    let beta = 8.0;
+    let mut h = [[0.0; TAPS]; OS - 1];
+    for p in 1..OS {
+        let t = p as f64 / OS as f64;
         let mut sum = 0.0;
         for (k, v) in h[p - 1].iter_mut().enumerate() {
-            let u = t - (k as f64 - 5.0); // distance from sample m + (k - 5)
+            let u = t - (k as f64 - (HALF - 1) as f64); // distance from sample m + (k - (HALF - 1))
             let sinc = if u.abs() < 1e-12 { 1.0 } else { (PI * u).sin() / (PI * u) };
-            let r = u / CENTRE as f64;
+            let r = u / HALF as f64;
             let win = if r.abs() >= 1.0 { 0.0 } else { bessel_i0(beta * (1.0 - r * r).sqrt()) / bessel_i0(beta) };
             *v = sinc * win;
             sum += *v;
@@ -52,7 +55,7 @@ pub struct LimiterProc {
     ceiling: f64,
     w: usize,
     release: f64,
-    fir: [[f64; TAPS]; 3],
+    fir: [[f64; TAPS]; OS - 1],
     hist: [[f64; TAPS]; 2],
     q_prev: f64,
     // sliding minimum (monotonic deque in a ring)
@@ -75,7 +78,7 @@ impl LimiterProc {
     pub fn new(l: &Limiter, rate: u32) -> LimiterProc {
         let l = l.clamped();
         let w = ((l.lookahead_ms * rate as f64 / 1000.0).round() as usize).max(1);
-        let lat = w + CENTRE - 1;
+        let lat = w + HALF - 1;
         LimiterProc {
             bypass: false,
             input_gain: 10f64.powf(l.input_gain_db / 20.0),
@@ -152,11 +155,24 @@ impl LimiterProc {
                 let h = &mut self.hist[c];
                 h.copy_within(1.., 0);
                 h[TAPS - 1] = *xc;
-                // h[5] is sample m, h[6] is m + 1.
-                q = q.max(h[5].abs()).max(h[6].abs());
-                for p in &self.fir {
-                    let v: f64 = p.iter().zip(h.iter()).map(|(a, b)| a * b).sum();
-                    q = q.max(v.abs());
+                // h[HALF - 1] is sample m, h[HALF] is m + 1; v holds the OS + 1 points from m to m + 1.
+                let mut v = [0.0; OS + 1];
+                v[0] = h[HALF - 1].abs();
+                v[OS] = h[HALF].abs();
+                for (p, taps) in self.fir.iter().enumerate() {
+                    v[p + 1] = taps.iter().zip(h.iter()).map(|(a, b)| a * b).sum::<f64>().abs();
+                }
+                q = q.max(v[0]).max(v[OS]);
+                for j in 1..OS {
+                    let (y1, y2, y3) = (v[j - 1], v[j], v[j + 1]);
+                    if y2 >= y1 && y2 >= y3 {
+                        // A parabola through the three points finds the top between grid points.
+                        let d = y1 - 2.0 * y2 + y3;
+                        let top = if d < 0.0 { y2 - (y1 - y3).powi(2) / (8.0 * d) } else { y2 };
+                        q = q.max(top);
+                    } else {
+                        q = q.max(y2);
+                    }
                 }
             }
             let peak = q.max(self.q_prev);
