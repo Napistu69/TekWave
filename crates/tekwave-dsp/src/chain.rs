@@ -3,6 +3,7 @@
 use tekwave_core::fx::{Builtin, GraphicEq, Insert, ParamEq};
 
 use crate::filters::{band_sections, peaking, Section};
+use crate::dynamics::{CompressorProc, GateProc};
 use crate::limiter::LimiterProc;
 
 /// Biquad cascade with an output gain: the parametric and the graphic EQ.
@@ -56,6 +57,8 @@ impl EqProc {
 pub enum Proc {
     Eq(EqProc),
     Limiter(Box<LimiterProc>),
+    Gate(Box<GateProc>),
+    Compressor(Box<CompressorProc>),
 }
 
 #[derive(Clone, Debug)]
@@ -82,6 +85,8 @@ impl Chain {
                 Some(Builtin::ParamEq(p)) if !p.is_flat() => Proc::Eq(EqProc::param(&p, rate)),
                 Some(Builtin::GraphicEq(g)) if !g.is_flat() => Proc::Eq(EqProc::graphic(&g, rate)),
                 Some(Builtin::Limiter(l)) => Proc::Limiter(Box::new(LimiterProc::new(&l, rate))),
+                Some(Builtin::Gate(g)) => Proc::Gate(Box::new(GateProc::new(&g, rate))),
+                Some(Builtin::Compressor(c)) => Proc::Compressor(Box::new(CompressorProc::new(&c, rate))),
                 Some(_) => continue, // a flat EQ does nothing
                 None => {
                     skipped.push(format!("{} ({})", i.id, i.kind));
@@ -89,8 +94,11 @@ impl Chain {
                 }
             };
             let mut slot = Slot { id: i.id.clone(), bypass: i.bypass, proc };
-            if let Proc::Limiter(l) = &mut slot.proc {
-                l.bypass = i.bypass;
+            match &mut slot.proc {
+                Proc::Limiter(l) => l.bypass = i.bypass,
+                Proc::Gate(g) => g.bypass = i.bypass,
+                Proc::Compressor(c) => c.bypass = i.bypass,
+                Proc::Eq(_) => {}
             }
             slots.push(slot);
         }
@@ -103,6 +111,8 @@ impl Chain {
     pub fn latency(&self) -> usize {
         self.slots.iter().map(|s| match &s.proc {
             Proc::Limiter(l) => l.latency(),
+            Proc::Gate(g) => g.latency(),
+            Proc::Compressor(c) => c.latency(),
             Proc::Eq(_) => 0,
         }).sum()
     }
@@ -117,6 +127,8 @@ impl Chain {
                 }
                 // A bypassed limiter still delays, so timing never jumps.
                 Proc::Limiter(l) => l.process(buf),
+                Proc::Gate(g) => g.process(buf),
+                Proc::Compressor(c) => c.process(buf),
             }
         }
     }
@@ -125,6 +137,8 @@ impl Chain {
             match &mut s.proc {
                 Proc::Eq(e) => e.reset(),
                 Proc::Limiter(l) => l.reset(),
+                Proc::Gate(g) => g.reset(),
+                Proc::Compressor(c) => c.reset(),
             }
         }
     }

@@ -461,6 +461,8 @@ pub fn kind_name(kind: &str) -> &str {
         crate::fx::PARAM_EQ => "Parametric EQ",
         crate::fx::GRAPHIC_EQ => "Graphic EQ",
         crate::fx::LIMITER => "Limiter",
+        crate::fx::GATE => "Noise gate",
+        crate::fx::COMPRESSOR => "Compressor",
         _ => "effect",
     }
 }

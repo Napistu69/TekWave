@@ -1,5 +1,6 @@
 //! The insert chain (project.json v2): an ordered list of processors on every track and on the
-//! master. Built-in kinds are "builtin:param_eq", "builtin:graphic_eq" and "builtin:limiter".
+//! master. Built-in kinds are "builtin:param_eq", "builtin:graphic_eq", "builtin:limiter",
+//! "builtin:gate" and "builtin:compressor".
 //! A kind this TekWave does not know (from a newer version, or a plugin later) is kept, saved
 //! back untouched and passed through silently, so nothing is ever lost.
 use serde::{Deserialize, Serialize};
@@ -8,6 +9,8 @@ use serde_json::{Map, Value};
 pub const PARAM_EQ: &str = "builtin:param_eq";
 pub const GRAPHIC_EQ: &str = "builtin:graphic_eq";
 pub const LIMITER: &str = "builtin:limiter";
+pub const GATE: &str = "builtin:gate";
+pub const COMPRESSOR: &str = "builtin:compressor";
 /// Most inserts on one track or the master.
 pub const MAX_INSERTS: usize = 16;
 /// Most bands in one parametric EQ.
@@ -46,6 +49,8 @@ pub enum Builtin {
     ParamEq(ParamEq),
     GraphicEq(GraphicEq),
     Limiter(Limiter),
+    Gate(Gate),
+    Compressor(Compressor),
 }
 
 impl Builtin {
@@ -54,6 +59,8 @@ impl Builtin {
             Builtin::ParamEq(_) => PARAM_EQ,
             Builtin::GraphicEq(_) => GRAPHIC_EQ,
             Builtin::Limiter(_) => LIMITER,
+            Builtin::Gate(_) => GATE,
+            Builtin::Compressor(_) => COMPRESSOR,
         }
     }
     /// Default settings for a kind (None if the kind is not built in).
@@ -62,6 +69,8 @@ impl Builtin {
             PARAM_EQ => Some(Builtin::ParamEq(ParamEq::default())),
             GRAPHIC_EQ => Some(Builtin::GraphicEq(GraphicEq::default())),
             LIMITER => Some(Builtin::Limiter(Limiter::default())),
+            GATE => Some(Builtin::Gate(Gate::default())),
+            COMPRESSOR => Some(Builtin::Compressor(Compressor::default())),
             _ => None,
         }
     }
@@ -74,6 +83,8 @@ impl Builtin {
             PARAM_EQ => Some(Builtin::ParamEq(serde_json::from_value::<ParamEq>(v).map_err(e)?.clamped())),
             GRAPHIC_EQ => Some(Builtin::GraphicEq(serde_json::from_value::<GraphicEq>(v).map_err(e)?.clamped())),
             LIMITER => Some(Builtin::Limiter(serde_json::from_value::<Limiter>(v).map_err(e)?.clamped())),
+            GATE => Some(Builtin::Gate(serde_json::from_value::<Gate>(v).map_err(e)?.clamped())),
+            COMPRESSOR => Some(Builtin::Compressor(serde_json::from_value::<Compressor>(v).map_err(e)?.clamped())),
             _ => None,
         })
     }
@@ -82,6 +93,8 @@ impl Builtin {
             Builtin::ParamEq(p) => serde_json::to_value(p),
             Builtin::GraphicEq(p) => serde_json::to_value(p),
             Builtin::Limiter(p) => serde_json::to_value(p),
+            Builtin::Gate(p) => serde_json::to_value(p),
+            Builtin::Compressor(p) => serde_json::to_value(p),
         }
         .unwrap_or(Value::Null)
     }
@@ -320,5 +333,119 @@ impl Limiter {
             lookahead_ms: fin(self.lookahead_ms, 1.0, 10.0, 5.0),
             release_ms: fin(self.release_ms, 10.0, 1000.0, 80.0),
         }
+    }
+}
+
+/// Noise gate or downward expander. Opens when the level rises above threshold_db and closes
+/// (after hold_ms) when it falls below close_db, so a decaying tail does not chatter.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct Gate {
+    /// Opening level, -80 to 0 dBFS.
+    pub threshold_db: f64,
+    /// Closing level, at or below the threshold (-80 to 0 dBFS).
+    pub close_db: f64,
+    /// Gain when closed, -80 to 0 dB (-80 is close to silence).
+    pub range_db: f64,
+    /// 0 = gate (jump to range); 1.5 to 10 = expander ratio below the threshold.
+    pub ratio: f64,
+    /// Opening time constant, 0.01 to 100 ms.
+    pub attack_ms: f64,
+    /// Stay open this long after the level drops, 0 to 2000 ms.
+    pub hold_ms: f64,
+    /// Closing time constant, 5 to 4000 ms.
+    pub release_ms: f64,
+    /// Look-ahead, 0 to 20 ms: the gate opens before the sound arrives.
+    pub lookahead_ms: f64,
+}
+
+impl Default for Gate {
+    fn default() -> Self {
+        Gate { threshold_db: -40.0, close_db: -46.0, range_db: -80.0, ratio: 0.0, attack_ms: 1.0, hold_ms: 50.0, release_ms: 100.0, lookahead_ms: 3.0 }
+    }
+}
+
+impl Gate {
+    pub fn clamped(&self) -> Gate {
+        let threshold_db = fin(self.threshold_db, -80.0, 0.0, -40.0);
+        let ratio = fin(self.ratio, 0.0, 10.0, 0.0);
+        Gate {
+            threshold_db,
+            close_db: fin(self.close_db, -80.0, 0.0, threshold_db - 6.0).min(threshold_db),
+            range_db: fin(self.range_db, -80.0, 0.0, -80.0),
+            ratio: if ratio > 0.0 { ratio.max(1.5) } else { 0.0 },
+            attack_ms: fin(self.attack_ms, 0.01, 100.0, 1.0),
+            hold_ms: fin(self.hold_ms, 0.0, 2000.0, 50.0),
+            release_ms: fin(self.release_ms, 5.0, 4000.0, 100.0),
+            lookahead_ms: fin(self.lookahead_ms, 0.0, 20.0, 3.0),
+        }
+    }
+}
+
+/// Feed-forward compressor in the log domain (Giannoulis, Massberg and Reiss, JAES 2012):
+/// soft-knee static curve, then a smooth branching attack/release detector.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct Compressor {
+    /// -60 to 0 dBFS.
+    pub threshold_db: f64,
+    /// 1 to 20; 100 or more means infinity (a limiter curve).
+    pub ratio: f64,
+    /// Knee width, 0 to 24 dB.
+    pub knee_db: f64,
+    /// 0.1 to 250 ms.
+    pub attack_ms: f64,
+    /// 5 to 2500 ms.
+    pub release_ms: f64,
+    /// -24 to +36 dB, used when auto_makeup is off.
+    pub makeup_db: f64,
+    /// Make-up = half the static reduction at 0 dBFS.
+    pub auto_makeup: bool,
+    /// 0 to 10 ms.
+    pub lookahead_ms: f64,
+    /// Wet share, 0 to 1 (below 1 is parallel compression).
+    pub mix: f64,
+    /// RMS window 1 to 100 ms; 0 = peak detector.
+    pub rms_ms: f64,
+}
+
+impl Default for Compressor {
+    fn default() -> Self {
+        Compressor { threshold_db: -18.0, ratio: 3.0, knee_db: 6.0, attack_ms: 10.0, release_ms: 150.0, makeup_db: 0.0, auto_makeup: false, lookahead_ms: 0.0, mix: 1.0, rms_ms: 0.0 }
+    }
+}
+
+impl Compressor {
+    pub fn clamped(&self) -> Compressor {
+        let rms = fin(self.rms_ms, 0.0, 100.0, 0.0);
+        Compressor {
+            threshold_db: fin(self.threshold_db, -60.0, 0.0, -18.0),
+            ratio: fin(self.ratio, 1.0, 100.0, 3.0),
+            knee_db: fin(self.knee_db, 0.0, 24.0, 6.0),
+            attack_ms: fin(self.attack_ms, 0.1, 250.0, 10.0),
+            release_ms: fin(self.release_ms, 5.0, 2500.0, 150.0),
+            makeup_db: fin(self.makeup_db, -24.0, 36.0, 0.0),
+            auto_makeup: self.auto_makeup,
+            lookahead_ms: fin(self.lookahead_ms, 0.0, 10.0, 0.0),
+            mix: fin(self.mix, 0.0, 1.0, 1.0),
+            rms_ms: if rms > 0.0 { rms.max(1.0) } else { 0.0 },
+        }
+    }
+    /// Static curve: output level for an input level (both dB), with the quadratic soft knee.
+    pub fn static_db(&self, x: f64) -> f64 {
+        let (t, w) = (self.threshold_db, self.knee_db);
+        let slope = if self.ratio >= 100.0 { 0.0 } else { 1.0 / self.ratio };
+        let d = x - t;
+        if 2.0 * d < -w {
+            x
+        } else if 2.0 * d > w || w == 0.0 {
+            t + d * slope
+        } else {
+            x + (slope - 1.0) * (d + w / 2.0).powi(2) / (2.0 * w)
+        }
+    }
+    /// The make-up gain in use (dB).
+    pub fn makeup(&self) -> f64 {
+        if self.auto_makeup { -0.5 * self.static_db(0.0) } else { self.makeup_db }
     }
 }

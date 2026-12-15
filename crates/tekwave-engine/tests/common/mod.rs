@@ -6,7 +6,7 @@ use tekwave_core::audio::AudioBuffer;
 use tekwave_core::edit::Edit;
 use tekwave_core::history::History;
 use tekwave_core::project::{Asset, Origin, Project};
-use tekwave_core::fx::{BandType, Builtin, EqBand, GraphicEq, GraphicMode, Limiter, ParamEq};
+use tekwave_core::fx::{BandType, Builtin, Compressor, EqBand, Gate, GraphicEq, GraphicMode, Limiter, ParamEq};
 use tekwave_dsp::mixer::MixGraph;
 
 /// One track, one clip of constant 0.25 from frame 1000 to 11000.
@@ -54,10 +54,14 @@ pub fn graph_with_fx(rate: u32) -> MixGraph {
     };
     add(&mut h, &mut p, &t, Builtin::ParamEq(peq.clone()));
     add(&mut h, &mut p, &t, Builtin::GraphicEq(geq.clone()));
+    add(&mut h, &mut p, &t, Builtin::Gate(Gate { threshold_db: -20.0, close_db: -26.0, ..Gate::default() }));
+    add(&mut h, &mut p, &t, Builtin::Compressor(Compressor { threshold_db: -30.0, lookahead_ms: 2.0, rms_ms: 10.0, mix: 0.7, auto_makeup: true, ..Compressor::default() }));
     add(&mut h, &mut p, &t, Builtin::Limiter(lim.clone()));
     add(&mut h, &mut p, &t2, Builtin::ParamEq(peq.clone()));
     add(&mut h, &mut p, "master", Builtin::ParamEq(peq));
     add(&mut h, &mut p, "master", Builtin::GraphicEq(GraphicEq { mode: GraphicMode::Octave10, ..geq }));
+    add(&mut h, &mut p, "master", Builtin::Gate(Gate { ratio: 2.0, ..Gate::default() }));
+    add(&mut h, &mut p, "master", Builtin::Compressor(Compressor::default()));
     add(&mut h, &mut p, "master", Builtin::Limiter(lim));
     let mut assets = HashMap::new();
     assets.insert("a".to_string(), Arc::new(AudioBuffer::new(rate, 1, (0..10000).map(|i| (i as f32 * 0.07).sin()).collect())));

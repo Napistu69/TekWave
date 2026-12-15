@@ -99,20 +99,28 @@ fn playback_with_every_processor_does_not_allocate() {
 /// Each processor on its own, block by block, including reset.
 #[test]
 fn processors_do_not_allocate() {
-    use tekwave_core::fx::{BandType, EqBand, GraphicEq, GraphicMode, Limiter, ParamEq};
+    use tekwave_core::fx::{BandType, Compressor, EqBand, Gate, GraphicEq, GraphicMode, Limiter, ParamEq};
     use tekwave_dsp::chain::EqProc;
+    use tekwave_dsp::dynamics::{CompressorProc, GateProc};
     use tekwave_dsp::limiter::LimiterProc;
     let peq = ParamEq { bands: vec![EqBand { kind: BandType::Highpass, freq: 80.0, order: 7, ..EqBand::default() }, EqBand { kind: BandType::TimeConstant, poles_us: vec![50.0], zeros_us: vec![15.0], ref_hz: 10.0, ..EqBand::default() }], output_gain_db: 0.0 };
     let mut p = EqProc::param(&peq, 44100);
     let mut g = EqProc::graphic(&GraphicEq { mode: GraphicMode::ThirdOctave31, gains_db: vec![2.0; 31], range_db: 12.0, output_gain_db: -1.0 }, 44100);
     let mut l = LimiterProc::new(&Limiter { input_gain_db: 18.0, ..Limiter::default() }, 44100);
+    let mut ga = GateProc::new(&Gate { threshold_db: -10.0, ..Gate::default() }, 44100);
+    let mut co = CompressorProc::new(&Compressor { lookahead_ms: 5.0, rms_ms: 20.0, ..Compressor::default() }, 44100);
     let mut buf: Vec<f32> = (0..4096).map(|i| (i as f32 * 0.37).sin()).collect();
     WATCH.with(|w| w.set(true));
     for round in 0..50 {
         p.process(&mut buf);
         g.process(&mut buf);
+        ga.process(&mut buf);
+        co.process(&mut buf);
         l.process(&mut buf);
         if round == 25 {
+            ga.reset();
+            co.reset();
+            co.bypass = true;
             p.reset();
             g.reset();
             l.reset();

@@ -17,6 +17,8 @@ export interface EqBand { type: BandType; enabled: boolean; freq: number; gain_d
 export interface ParamEq { bands: EqBand[]; output_gain_db: number }
 export interface GraphicEq { mode: "third_octave31" | "octave10"; gains_db: number[]; range_db: number; output_gain_db: number }
 export interface Limiter { input_gain_db: number; ceiling_dbtp: number; lookahead_ms: number; release_ms: number }
+export interface Gate { threshold_db: number; close_db: number; range_db: number; ratio: number; attack_ms: number; hold_ms: number; release_ms: number; lookahead_ms: number }
+export interface Compressor { threshold_db: number; ratio: number; knee_db: number; attack_ms: number; release_ms: number; makeup_db: number; auto_makeup: boolean; lookahead_ms: number; mix: number; rms_ms: number }
 export interface Master { gain_db: number; inserts: Insert[] }
 export interface Marker { id: string; pos: number; text: string }
 export interface Project {

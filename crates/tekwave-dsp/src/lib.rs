@@ -9,6 +9,7 @@
 //! * mixer: the one render function used for both live playback and export, so they match.
 //! * resample: a tiny streaming linear resampler for sound cards that run at another rate.
 pub mod chain;
+pub mod dynamics;
 pub mod eq;
 pub mod filters;
 pub mod limiter;

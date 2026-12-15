@@ -1,12 +1,14 @@
 import { ChevronUp, ChevronDown, Trash2, Plus, Power } from "lucide-react";
 import { CommitSlider } from "./CommitSlider";
 import { dbText } from "../lib/format";
-import type { BandType, Edit, EqBand, GraphicEq, Insert, Limiter, ParamEq } from "../lib/types";
+import type { BandType, Compressor, Edit, EqBand, Gate, GraphicEq, Insert, Limiter, ParamEq } from "../lib/types";
 
 export const PARAM_EQ = "builtin:param_eq";
 export const GRAPHIC_EQ = "builtin:graphic_eq";
 export const LIMITER = "builtin:limiter";
-const NAMES: Record<string, string> = { [PARAM_EQ]: "Parametric EQ", [GRAPHIC_EQ]: "Graphic EQ", [LIMITER]: "Limiter" };
+export const GATE = "builtin:gate";
+export const COMPRESSOR = "builtin:compressor";
+const NAMES: Record<string, string> = { [PARAM_EQ]: "Parametric EQ", [GRAPHIC_EQ]: "Graphic EQ", [LIMITER]: "Limiter", [GATE]: "Noise gate", [COMPRESSOR]: "Compressor" };
 const BAND_TYPES: { v: BandType; label: string }[] = [
   { v: "peaking", label: "Bell" }, { v: "low_shelf", label: "Low shelf" }, { v: "high_shelf", label: "High shelf" },
   { v: "highpass", label: "High-pass" }, { v: "lowpass", label: "Low-pass" }, { v: "notch", label: "Notch" }, { v: "bandpass", label: "Band-pass" },
@@ -43,12 +45,16 @@ export function InsertChain({ target, inserts, master, presets, onEdit }: {
           </div>
           {ins.kind === PARAM_EQ ? <ParamEqEditor p={ins.params as ParamEq} presets={presets} set={(params, preset_ref) => onEdit({ op: "set_insert", target, id: ins.id, params, preset_ref: preset_ref ?? "" })} /> : null}
           {ins.kind === GRAPHIC_EQ ? <GraphicEqEditor g={ins.params as GraphicEq} set={(params) => onEdit({ op: "set_insert", target, id: ins.id, params })} /> : null}
+          {ins.kind === GATE ? <GateEditor g={ins.params as Gate} set={(params) => onEdit({ op: "set_insert", target, id: ins.id, params })} /> : null}
+          {ins.kind === COMPRESSOR ? <CompressorEditor c={ins.params as Compressor} set={(params) => onEdit({ op: "set_insert", target, id: ins.id, params })} /> : null}
           {ins.kind === LIMITER ? <LimiterEditor l={ins.params as Limiter} set={(params) => onEdit({ op: "set_insert", target, id: ins.id, params })} /> : null}
         </div>
       ))}
       <div className="fx-grid">
         <button className="btn ghost small" onClick={() => add(PARAM_EQ)}><Plus className="icon" />Parametric EQ</button>
         <button className="btn ghost small" onClick={() => add(GRAPHIC_EQ)}><Plus className="icon" />Graphic EQ</button>
+        <button className="btn ghost small" title="Quiets the gaps between sounds" onClick={() => add(GATE)}><Plus className="icon" />Noise gate</button>
+        <button className="btn ghost small" title="Evens out loud and quiet parts" onClick={() => add(COMPRESSOR)}><Plus className="icon" />Compressor</button>
         {master ? <button className="btn ghost small" title="True-peak limiter, -1.0 dBTP ceiling" onClick={() => add(LIMITER)}><Plus className="icon" />Limiter</button> : null}
       </div>
     </div>
@@ -119,6 +125,40 @@ function LimiterEditor({ l, set }: { l: Limiter; set(l: Limiter): void }) {
       <CommitSlider label="Input gain" min={0} max={24} step={0.5} value={l.input_gain_db} format={dbText} resetTo={0} onCommit={(x) => set({ ...l, input_gain_db: x })} />
       <CommitSlider label="Lookahead" min={1} max={10} step={0.5} value={l.lookahead_ms} format={(x) => x.toFixed(1) + " ms"} resetTo={5} onCommit={(x) => set({ ...l, lookahead_ms: x })} />
       <CommitSlider label="Release" min={10} max={1000} step={10} value={l.release_ms} format={(x) => Math.round(x) + " ms"} resetTo={80} onCommit={(x) => set({ ...l, release_ms: x })} />
+    </div>
+  );
+}
+
+const ms = (x: number) => (x < 10 ? x.toFixed(1) : Math.round(x).toString()) + " ms";
+
+function GateEditor({ g, set }: { g: Gate; set(g: Gate): void }) {
+  return (
+    <div className="eq">
+      <CommitSlider label="Opens at" min={-80} max={0} step={1} value={g.threshold_db} format={dbText} resetTo={-40} onCommit={(x) => set({ ...g, threshold_db: x, close_db: Math.min(g.close_db, x) })} />
+      <CommitSlider label="Closes at" min={-80} max={g.threshold_db} step={1} value={g.close_db} format={dbText} resetTo={g.threshold_db - 6} onCommit={(x) => set({ ...g, close_db: x })} />
+      <CommitSlider label="Reduce by" min={-80} max={0} step={1} value={g.range_db} format={dbText} resetTo={-80} onCommit={(x) => set({ ...g, range_db: x })} />
+      <CommitSlider label="Expander" min={0} max={10} step={0.5} value={g.ratio} format={(x) => (x < 1.5 ? "Gate" : x.toFixed(1) + ":1")} resetTo={0} onCommit={(x) => set({ ...g, ratio: x < 1.5 ? 0 : x })} />
+      <CommitSlider label="Attack" min={0.1} max={100} step={0.1} value={g.attack_ms} format={ms} resetTo={1} onCommit={(x) => set({ ...g, attack_ms: x })} />
+      <CommitSlider label="Hold" min={0} max={2000} step={5} value={g.hold_ms} format={ms} resetTo={50} onCommit={(x) => set({ ...g, hold_ms: x })} />
+      <CommitSlider label="Release" min={5} max={4000} step={5} value={g.release_ms} format={ms} resetTo={100} onCommit={(x) => set({ ...g, release_ms: x })} />
+      <CommitSlider label="Look-ahead" min={0} max={20} step={0.5} value={g.lookahead_ms} format={ms} resetTo={3} onCommit={(x) => set({ ...g, lookahead_ms: x })} />
+    </div>
+  );
+}
+
+function CompressorEditor({ c, set }: { c: Compressor; set(c: Compressor): void }) {
+  return (
+    <div className="eq">
+      <CommitSlider label="Threshold" min={-60} max={0} step={0.5} value={c.threshold_db} format={dbText} resetTo={-18} onCommit={(x) => set({ ...c, threshold_db: x })} />
+      <CommitSlider label="Ratio" min={1} max={21} step={0.5} value={c.ratio >= 100 ? 21 : c.ratio} format={(x) => (x > 20 ? "∞:1" : x.toFixed(1) + ":1")} resetTo={3} onCommit={(x) => set({ ...c, ratio: x > 20 ? 100 : x })} />
+      <CommitSlider label="Knee" min={0} max={24} step={0.5} value={c.knee_db} format={dbText} resetTo={6} onCommit={(x) => set({ ...c, knee_db: x })} />
+      <CommitSlider label="Attack" min={0.1} max={250} step={0.1} value={c.attack_ms} format={ms} resetTo={10} onCommit={(x) => set({ ...c, attack_ms: x })} />
+      <CommitSlider label="Release" min={5} max={2500} step={5} value={c.release_ms} format={ms} resetTo={150} onCommit={(x) => set({ ...c, release_ms: x })} />
+      <label className="check small"><input type="checkbox" checked={c.auto_makeup} onChange={(e) => set({ ...c, auto_makeup: e.target.checked })} />Automatic make-up gain</label>
+      {c.auto_makeup ? null : <CommitSlider label="Make-up" min={-24} max={36} step={0.5} value={c.makeup_db} format={dbText} resetTo={0} onCommit={(x) => set({ ...c, makeup_db: x })} />}
+      <CommitSlider label="Mix" min={0} max={100} step={1} value={Math.round(c.mix * 100)} format={(x) => x + "%"} resetTo={100} onCommit={(x) => set({ ...c, mix: x / 100 })} />
+      <CommitSlider label="Look-ahead" min={0} max={10} step={0.5} value={c.lookahead_ms} format={ms} resetTo={0} onCommit={(x) => set({ ...c, lookahead_ms: x })} />
+      <CommitSlider label="Detector" min={0} max={100} step={1} value={c.rms_ms} format={(x) => (x < 1 ? "Peak" : "RMS " + x + " ms")} resetTo={0} onCommit={(x) => set({ ...c, rms_ms: x < 1 ? 0 : x })} />
     </div>
   );
 }
