@@ -1,6 +1,6 @@
 import { Play, Pause, Square, Circle, Repeat, Magnet, ZoomIn, ZoomOut, Maximize2, Flag, Scissors, Undo2, Redo2, Gauge } from "lucide-react";
 import { Meter } from "./Meter";
-import { lufsText, rateLabel, timecode } from "../lib/format";
+import { liveLufsText, lufsText, rateLabel, timecode } from "../lib/format";
 import type { DeviceList, TransportState } from "../lib/types";
 
 export interface TransportProps {
@@ -67,6 +67,7 @@ export function Transport({ t, rate, devices, inputDevice, outputDevice, snap, l
         <Meter label="In" m={t.input} live={t.recording} />
         <Meter label="Master" m={t.master} live={live} />
       </div>
+      {live ? <span className="lufs live" title="Live loudness while playing: M = last 0.4 s (momentary), S = last 3 s (short-term)">{liveLufsText(t.master.lufsMomentary, t.master.lufsShort)}</span> : null}
       <button className="lufs" title="Integrated loudness of the whole mix (click to measure)" onClick={on.measure}><Gauge className="icon" />{lufsText(lufs)}</button>
     </div>
   );

@@ -31,6 +31,12 @@ export function lufsText(l: number | null | undefined): string {
   return l == null || !Number.isFinite(l) ? "-- LUFS" : l.toFixed(1) + " LUFS";
 }
 
+/** The live loudness readout: momentary and short-term, dashes until each has a reading. */
+export function liveLufsText(m: number | null | undefined, s: number | null | undefined): string {
+  const f = (v: number | null | undefined) => (v == null || !Number.isFinite(v) ? "--" : v.toFixed(1));
+  return "M " + f(m) + "  S " + f(s) + " LUFS";
+}
+
 /** Meter fill 0..1 over a -60..0 dB scale. */
 export function meterFill(peak: number): number {
   const db = toDb(peak);

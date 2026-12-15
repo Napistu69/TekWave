@@ -19,6 +19,9 @@ pub struct Shared {
     pub out_peak: [AtomicU32; 2],
     pub out_rms: [AtomicU32; 2],
     pub out_clips: AtomicU32,
+    /// Momentary and short-term LUFS (f32 bits; NaN = no reading yet).
+    pub lufs_m: AtomicU32,
+    pub lufs_s: AtomicU32,
     pub in_peak: [AtomicU32; 2],
     pub in_clips: AtomicU32,
     /// Recorded frames so far, and frames lost because the disk could not keep up.
@@ -47,6 +50,9 @@ pub struct Meters {
     pub out_peak: [f32; 2],
     pub out_rms: [f32; 2],
     pub out_clipped: bool,
+    /// Momentary (400 ms) and short-term (3 s) loudness of the playing mix, LUFS.
+    pub lufs_momentary: Option<f32>,
+    pub lufs_short: Option<f32>,
     pub in_peak: [f32; 2],
     pub in_clipped: bool,
 }
@@ -54,6 +60,7 @@ pub struct Meters {
 impl Shared {
     pub fn new() -> Shared {
         let s = Shared::default();
+        s.set_lufs(None, None);
         s.stop_at.store(u64::MAX, Ordering::Relaxed);
         s
     }
@@ -65,9 +72,18 @@ impl Shared {
             out_peak: [take(&self.out_peak[0]), take(&self.out_peak[1])],
             out_rms: [load_f32(&self.out_rms[0]), load_f32(&self.out_rms[1])],
             out_clipped: self.out_clips.swap(0, Ordering::Relaxed) > 0,
+            lufs_momentary: Some(load_f32(&self.lufs_m)).filter(|v| v.is_finite()),
+            lufs_short: Some(load_f32(&self.lufs_s)).filter(|v| v.is_finite()),
             in_peak: [take(&self.in_peak[0]), take(&self.in_peak[1])],
             in_clipped: self.in_clips.swap(0, Ordering::Relaxed) > 0,
         }
+    }
+
+    #[inline]
+    pub fn set_lufs(&self, momentary: Option<f64>, short: Option<f64>) {
+        let bits = |v: Option<f64>| v.map(|x| x as f32).unwrap_or(f32::NAN).to_bits();
+        self.lufs_m.store(bits(momentary), Ordering::Relaxed);
+        self.lufs_s.store(bits(short), Ordering::Relaxed);
     }
 
     pub fn seek(&self, frame: u64) {

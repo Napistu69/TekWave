@@ -70,3 +70,17 @@ pub fn graph_with_fx(rate: u32) -> MixGraph {
     assert!(g.latency > 0, "the limiters add latency");
     g
 }
+
+/// One track, one clip: a 997 Hz sine at amplitude 0.1 (mono) for 5 s from frame 0.
+pub fn sine_graph(rate: u32) -> MixGraph {
+    let mut p = Project::new("S", rate);
+    let mut h = History::new();
+    let t = h.apply(&mut p, &Edit::AddTrack { name: None, index: None }).unwrap().created[0].clone();
+    let n = 5 * rate as u64;
+    h.apply(&mut p, &Edit::AddAsset { id: "s".into(), asset: Asset { file: "audio/s.wav".into(), hash: String::new(), rate, channels: 1, frames: n, origin: Origin::default(), unknown: Default::default() } }).unwrap();
+    h.apply(&mut p, &Edit::AddClip { track: t, asset: "s".into(), pos: 0, src_start: 0, len: None, name: None }).unwrap();
+    let mut assets = HashMap::new();
+    let x: Vec<f32> = (0..n).map(|i| 0.1 * (std::f64::consts::TAU * 997.0 * i as f64 / rate as f64).sin() as f32).collect();
+    assets.insert("s".to_string(), Arc::new(AudioBuffer::new(rate, 1, x)));
+    MixGraph::build(&p, &assets).0
+}

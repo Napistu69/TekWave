@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import libRs from "../../src-tauri/src/lib.rs?raw";
 import { COMMANDS } from "./api";
-import { dbText, fileName, meterFill, timecode, toDb } from "./format";
+import { dbText, fileName, liveLufsText, meterFill, timecode, toDb } from "./format";
 import { SHORTCUTS, shortcutFor } from "./shortcuts";
 import { DEFAULT_SETTINGS, THEMES, normalizeSettings, resolveTheme, themeKey } from "./theme";
 import { RULER_H, fitZoom, frameToX, hitTest, samplesPerColumn, snap, tilesFor, xToFrame, zoomAround, type View } from "./timeline";
@@ -139,5 +139,14 @@ describe("export presets", () => {
     expect(LOUDNESS_TARGETS[0].id).toBe("none");
     expect(usesDither("wav16") && usesDither("flac24")).toBe(true);
     expect(usesDither("wav32f") || usesDither("mp3")).toBe(false);
+  });
+});
+
+describe("live loudness readout", () => {
+  it("shows dashes until a reading exists", () => {
+    expect(liveLufsText(null, null)).toBe("M --  S -- LUFS");
+    expect(liveLufsText(-18.24, null)).toBe("M -18.2  S -- LUFS");
+    expect(liveLufsText(-18.24, -19.96)).toBe("M -18.2  S -20.0 LUFS");
+    expect(liveLufsText(Number.NaN, undefined)).toBe("M --  S -- LUFS");
   });
 });

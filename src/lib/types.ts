@@ -84,7 +84,7 @@ export interface FfmpegStatus { found: boolean; path: string | null; version: st
 export interface DeviceInfo { name: string; isDefault: boolean; channels: number; sampleRate: number }
 export interface DeviceList { host: string; inputs: DeviceInfo[]; outputs: DeviceInfo[] }
 export interface OutputInfo { name: string; sampleRate: number; channels: number; converting: boolean }
-export interface Meter { peak: [number, number]; rms: [number, number]; clipped: boolean }
+export interface Meter { peak: [number, number]; rms: [number, number]; clipped: boolean; lufsMomentary: number | null; lufsShort: number | null }
 export interface TransportState {
   position: number; rate: number; length: number; playing: boolean; recording: boolean; recordedFrames: number;
   loopOn: boolean; loopStart: number; loopEnd: number; master: Meter; input: Meter; output: OutputInfo | null;

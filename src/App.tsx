@@ -16,7 +16,7 @@ import type { ClipFx, DeviceList, Edit, FfmpegStatus, ProjectView, Settings, Tra
 
 const IDLE: TransportState = {
   position: 0, rate: 48000, length: 0, playing: false, recording: false, recordedFrames: 0, loopOn: false, loopStart: 0, loopEnd: 0,
-  master: { peak: [0, 0], rms: [0, 0], clipped: false }, input: { peak: [0, 0], rms: [0, 0], clipped: false }, output: null,
+  master: { peak: [0, 0], rms: [0, 0], clipped: false, lufsMomentary: null, lufsShort: null }, input: { peak: [0, 0], rms: [0, 0], clipped: false, lufsMomentary: null, lufsShort: null }, output: null,
 };
 
 export default function App() {

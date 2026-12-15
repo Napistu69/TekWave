@@ -193,3 +193,46 @@ fn device_listing_never_panics_without_a_sound_card() {
     assert_eq!(e.position(), 1234);
     e.close_output();
 }
+
+/// The live LUFS meter reads exactly what an offline meter reads on the same mix, appears after
+/// 400 ms (momentary) and 3 s (short-term), restarts on a seek, and clears when stopped.
+#[test]
+fn live_lufs_meter_follows_the_mix() {
+    use tekwave_dsp::live_loudness::LiveLoudness;
+    use tekwave_dsp::mixer::render_range;
+    let (mut c, sh, mut tx) = core(48000, 48000);
+    tx.push(Box::new(common::sine_graph(48000))).unwrap();
+    sh.playing.store(true, Ordering::Relaxed);
+    let mut out = vec![0.0f32; 1024 * 2];
+    let mut fed = 0u64;
+    let mut seen_m = None;
+    for _ in 0..(4 * 48000 / 1024) {
+        c.fill(&mut out, 2);
+        fed += 1024;
+        let m = sh.take_meters();
+        if fed < 19200 {
+            assert!(m.lufs_momentary.is_none(), "no momentary reading before 400 ms");
+        }
+        if fed < 144000 {
+            assert!(m.lufs_short.is_none(), "no short-term reading before 3 s");
+        }
+        seen_m = m.lufs_momentary.or(seen_m);
+    }
+    let m = sh.take_meters();
+    let mut offline = LiveLoudness::new(48000);
+    let (mix, _) = render_range(&mut common::sine_graph(48000), 0, fed);
+    offline.process(&mix.samples);
+    let (want_m, want_s) = (offline.momentary().unwrap() as f32, offline.short_term().unwrap() as f32);
+    assert!((m.lufs_momentary.unwrap() - want_m).abs() < 1e-3, "{:?} vs {want_m}", m.lufs_momentary);
+    assert!((m.lufs_short.unwrap() - want_s).abs() < 1e-3, "{:?} vs {want_s}", m.lufs_short);
+    // Closed form: the mono clip plays at 0.1 in both channels, so mean square 0.005 + 0.005,
+    // -0.691 + 10 log10(0.01) = -20.69 LUFS, plus K-weighting's +0.69 dB at 997 Hz = -20.0.
+    assert!(seen_m.is_some() && (want_m + 20.0).abs() < 0.05, "{want_m}");
+    sh.seek(0);
+    c.fill(&mut out, 2);
+    assert!(sh.take_meters().lufs_momentary.is_none(), "a seek starts the meter afresh");
+    sh.playing.store(false, Ordering::Relaxed);
+    c.fill(&mut out, 2);
+    let m = sh.take_meters();
+    assert!(m.lufs_momentary.is_none() && m.lufs_short.is_none(), "stopped: no reading");
+}

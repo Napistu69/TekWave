@@ -2,6 +2,7 @@
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
+use tekwave_dsp::live_loudness::LiveLoudness;
 use tekwave_dsp::mixer::MixGraph;
 use tekwave_dsp::resample::LinearResampler;
 
@@ -34,6 +35,8 @@ pub struct PlaybackCore {
     resampler: LinearResampler,
     render: Vec<f32>,
     stereo: Vec<f32>,
+    /// Momentary / short-term LUFS of what the project plays (before any sound-card resampling).
+    loud: LiveLoudness,
 }
 
 impl PlaybackCore {
@@ -47,6 +50,7 @@ impl PlaybackCore {
             resampler: LinearResampler::new(project_rate, device_rate),
             render: vec![0.0; RENDER_FRAMES * 2],
             stereo: vec![0.0; CHUNK * 2],
+            loud: LiveLoudness::new(project_rate),
         }
     }
 
@@ -68,12 +72,17 @@ impl PlaybackCore {
             sh.position.store(to, Ordering::Relaxed);
             self.graph.reset_state();
             self.graph.prime(to);
+            self.loud.reset();
         }
         let ch = device_channels.max(1);
         if !sh.playing.load(Ordering::Relaxed) {
             out.fill(0.0);
             sh.out_rms[0].store(0, Ordering::Relaxed);
             sh.out_rms[1].store(0, Ordering::Relaxed);
+            sh.set_lufs(None, None);
+            if self.loud.rate() != 0 {
+                self.loud.reset();
+            }
             return;
         }
         let total = out.len() / ch;
@@ -131,6 +140,10 @@ impl PlaybackCore {
                 take = take.min((le - pos) as usize);
             }
             let m = self.graph.render(pos, &mut self.render[filled * 2..(filled + take) * 2]);
+            if self.loud.rate() != self.graph.rate {
+                self.loud = LiveLoudness::new(self.graph.rate);
+            }
+            self.loud.process(&self.render[filled * 2..(filled + take) * 2]);
             raise(&sh.out_peak[0], m.peak[0]);
             raise(&sh.out_peak[1], m.peak[1]);
             if m.clipped > 0 {
@@ -139,6 +152,7 @@ impl PlaybackCore {
             pos += take as u64;
             filled += take;
         }
+        sh.set_lufs(self.loud.momentary(), self.loud.short_term());
         sh.position.store(pos, Ordering::Relaxed);
         if !looping && !sh.recording.load(Ordering::Relaxed) && pos >= sh.stop_at.load(Ordering::Relaxed) {
             sh.playing.store(false, Ordering::Relaxed);

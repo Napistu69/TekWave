@@ -159,6 +159,9 @@ pub struct Meter {
     pub peak: [f32; 2],
     pub rms: [f32; 2],
     pub clipped: bool,
+    /// Live loudness of what is playing (master only): last 400 ms and last 3 s, LUFS.
+    pub lufs_momentary: Option<f32>,
+    pub lufs_short: Option<f32>,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -531,8 +534,8 @@ impl AppState {
             loop_on: sh.loop_on.load(Ordering::Relaxed),
             loop_start: sh.loop_start.load(Ordering::Relaxed),
             loop_end: sh.loop_end.load(Ordering::Relaxed),
-            master: Meter { peak: m.out_peak, rms: m.out_rms, clipped: m.out_clipped },
-            input: Meter { peak: m.in_peak, rms: [0.0; 2], clipped: m.in_clipped },
+            master: Meter { peak: m.out_peak, rms: m.out_rms, clipped: m.out_clipped, lufs_momentary: m.lufs_momentary, lufs_short: m.lufs_short },
+            input: Meter { peak: m.in_peak, rms: [0.0; 2], clipped: m.in_clipped, lufs_momentary: None, lufs_short: None },
             output: e.output_info().cloned(),
         })
     }
