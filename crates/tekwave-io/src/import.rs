@@ -20,7 +20,7 @@ fn ext_of(p: &Path) -> String {
     p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase()
 }
 
-/// Decode with symphonia; if that fails and FFmpeg is available, let FFmpeg convert it first.
+/// Decode with our own decoders; if that fails and FFmpeg is available, let FFmpeg convert it first.
 pub fn decode_any(path: &Path, ff: Option<&Ffmpeg>) -> Result<AudioBuffer> {
     match decode_file(path) {
         Ok(a) => Ok(a),

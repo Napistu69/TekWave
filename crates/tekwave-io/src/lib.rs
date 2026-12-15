@@ -1,6 +1,7 @@
 //! tekwave-io: getting audio into and out of TekWave.
 //!
-//! * decode: WAV, FLAC, MP3, Ogg Vorbis, AAC/M4A, ALAC, AIFF in pure Rust (symphonia).
+//! * decode: WAV, FLAC, MP3, Ogg Vorbis, AAC (M4A/MP4/ADTS), ALAC, AIFF in pure Rust, permissive
+//!   licences only (own WAV/AIFF/MP4 readers, claxon, nanomp3, lewton, aac-decoder, alac).
 //! * conform: offline resampling to the project rate (rubato, FFT-based, high quality).
 //! * import: copies audio into the project's audio/ folder, named by its content hash.
 //! * export: WAV 16/24-bit (TPDF dither) and 32-bit float (hound), FLAC 16/24-bit (flacenc).
@@ -9,6 +10,8 @@ pub mod decode;
 pub mod export;
 pub mod ffmpeg;
 pub mod import;
+pub mod mp4;
+pub mod pcm;
 pub mod wavfix;
 
 pub use decode::{conform, decode_file};

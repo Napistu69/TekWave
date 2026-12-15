@@ -1,6 +1,6 @@
 [package]
 name = "tekwave-io"
-description = "TekWave audio in and out: pure-Rust decoding (symphonia), WAV/FLAC export, resampling, and an optional FFmpeg sidecar"
+description = "TekWave audio in and out: pure-Rust decoding (own WAV/AIFF/MP4 readers, claxon, lewton, nanomp3, alac, aac-decoder), WAV/FLAC export, resampling, and an optional FFmpeg sidecar"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -9,7 +9,11 @@ repository.workspace = true
 
 [dependencies]
 tekwave-core = { path = "../tekwave-core" }
-symphonia = { version = "0.6.1", default-features = false, features = ["wav", "flac", "mp3", "ogg", "vorbis", "aac", "isomp4", "pcm", "adpcm", "alac", "aiff"] }
+claxon = "0.4.3"
+lewton = "0.10.2"
+nanomp3 = "0.2.0"
+alac = { version = "0.5.0", default-features = false }
+aac-decoder = "0.0.3"
 hound = "3.5.1"
 flacenc = "0.5.1"
 rubato = "5.1.1"

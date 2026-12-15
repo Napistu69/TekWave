@@ -173,7 +173,7 @@ fn ffmpeg_export_and_import_when_available() {
         let out = tmp.path().join(format!("mix.{}", f.extension()));
         export(&a, &out, f, Some(&ff)).unwrap();
         assert!(fs::metadata(&out).unwrap().len() > 100, "{} written", f.label());
-        // Opus is read back through FFmpeg; the rest symphonia reads natively.
+        // Opus is read back through FFmpeg; the rest TekWave's own decoders read natively.
         let back = import::decode_any(&out, Some(&ff)).unwrap();
         assert!(back.seconds() > 0.4 && back.seconds() < 0.6, "{}: {} s", f.label(), back.seconds());
     }

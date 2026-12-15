@@ -77,7 +77,9 @@ fn diagnose_passes_offline() {
     assert!(out.contains("RESULT: PASS (9/9 checks passed)"), "{out}");
     assert!(out.contains("ASIO off") && out.contains("no network"));
     // The linked-crate list is real and clean.
-    assert!(LINKED_CRATES.lines().any(|l| l == "symphonia"));
+    assert!(LINKED_CRATES.lines().any(|l| l == "claxon" || l == "lewton"));
+    // symphonia (MPL-2.0) was replaced in 0.2 by permissive decoders.
+    assert!(!LINKED_CRATES.lines().any(|l| l.starts_with("symphonia")));
     assert!(!LINKED_CRATES.lines().any(|l| l == "reqwest" || l == "asio-sys" || l == "hyper"));
 }
 

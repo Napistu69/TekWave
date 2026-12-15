@@ -166,7 +166,7 @@ export function AboutModal({ updateCheck, onClose }: { updateCheck: boolean; onC
           {updateCheck ? link(LINKS.releases, "Check for updates") : null}
         </div>
         <h3>Built with</h3>
-        <p className="small muted">Tauri, React, cpal, Symphonia, flacenc, hound, rubato, ebur128, realfft, rtrb, Lucide icons and more, all under MIT, Apache-2.0, BSD, ISC, Zlib or MPL-2.0 licences. Full list: THIRD_PARTY_NOTICES.md. FFmpeg is never bundled; if you install it, TekWave runs it as a separate program.</p>
+        <p className="small muted">Tauri, React, cpal, claxon, lewton, nanomp3, aac-decoder, alac, flacenc, hound, rubato, ebur128, realfft, rtrb, Lucide icons and more, all under MIT, Apache-2.0, BSD, ISC, Zlib or MPL-2.0 licences. Full list: THIRD_PARTY_NOTICES.md. FFmpeg is never bundled; if you install it, TekWave runs it as a separate program.</p>
         <div className="row-btns center">
           <button className="btn ghost small" disabled={busy} onClick={async () => { setBusy(true); try { setDiag(await api.diagnose()); } catch (e) { setDiag({ ok: false, passed: 0, total: 0, text: errText(e) }); } finally { setBusy(false); } }}><Stethoscope className="icon" />{busy ? "Checking..." : "Run self-check"}</button>
         </div>

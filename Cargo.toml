@@ -16,6 +16,11 @@ opt-level = 3
 panic = "abort"
 strip = true
 
+# option-ext (MPL-2.0) comes in through Tauri -> dirs -> dirs-sys; this MIT copy, written from its
+# three method signatures, keeps every shipped crate permissive.
+[patch.crates-io]
+option-ext = { path = "patches/option-ext" }
+
 # DSP and codecs are slow unoptimised; keep tests and --diagnose quick in debug builds too.
 [profile.dev.package."*"]
 opt-level = 3
