@@ -13,6 +13,10 @@ import type { Project } from "./types";
 import { DITHERS, LOUDNESS_TARGETS, targetFor, usesDither } from "./exportPresets";
 import presetsRs from "../../crates/tekwave-cli/src/render.rs?raw";
 
+function hasWorkspaceVersion(toml: string, version: string): boolean {
+  return new RegExp("\\[workspace\\.package\\]\\r?\\nversion = \"" + version.replace(/\./g, "\\.") + "\"").test(toml);
+}
+
 const v: View = { pxPerSec: 100, scroll: 0, rate: 48000, trackH: 100 };
 
 function project(): Project {
@@ -175,7 +179,13 @@ describe("version", () => {
   it("is the same everywhere the repo keeps it, and the changelog leads with it", () => {
     expect(pkg.version).toBe(VERSION);
     expect(tauriConf.version).toBe(VERSION);
-    expect(cargoToml).toMatch(new RegExp("\\[workspace\\.package\\]\\nversion = \"" + VERSION.replace(/\./g, "\\.") + "\""));
+    expect(hasWorkspaceVersion(cargoToml, VERSION)).toBe(true);
     expect(changelog.match(/^## (\S+)/m)?.[1]).toBe(VERSION);
+  });
+
+  it("is found in Cargo.toml whichever line endings the checkout uses (Windows CI checks out CRLF)", () => {
+    expect(hasWorkspaceVersion(cargoToml.replace(/\r?\n/g, "\n"), VERSION)).toBe(true);
+    expect(hasWorkspaceVersion(cargoToml.replace(/\r?\n/g, "\r\n"), VERSION)).toBe(true);
+    expect(hasWorkspaceVersion(cargoToml.replace(/\r?\n/g, "\r\n"), "9.9.9")).toBe(false);
   });
 });

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AudioLines, Sparkles, FileAudio, FolderOpen } from "lucide-react";
 import { TitleBar } from "./components/TitleBar";
 import { Transport } from "./components/Transport";
@@ -12,6 +12,7 @@ import { errText, fileName } from "./lib/format";
 import { DEFAULT_SETTINGS, applyTheme, normalizeSettings } from "./lib/theme";
 import { fitZoom, zoomAround } from "./lib/timeline";
 import { shortcutFor } from "./lib/shortcuts";
+import { settingsDialog } from "./lib/settingsDialog";
 import type { ClipFx, DeviceList, Edit, FfmpegStatus, ProjectView, Settings, TransportState } from "./lib/types";
 
 const IDLE: TransportState = {
@@ -170,11 +171,14 @@ export default function App() {
     zoomBy: (f: number) => setZoom((z) => zoomAround({ ...z, rate: 48000, trackH: 0 }, f, timelineW.current / 2)),
     fit: () => { if (view) setZoom(fitZoom(view.length, view.project.sample_rate, timelineW.current)); },
     measure: () => run(async () => { const m = await api.loudness(null); setLufs(m.integratedLufs); }),
-    saveSettings: async (s: Settings) => { try { const saved = await api.saveSettings(s); setSettings(saved); applyTheme(saved); setFfmpeg(await api.ffmpeg()); } catch (e) { fail(e); } },
+    saveSettings: async (s: Settings): Promise<Settings | null> => { try { const saved = await api.saveSettings(s); settingsRef.current = saved; setSettings(saved); applyTheme(saved); setFfmpeg(await api.ffmpeg()); return saved; } catch (e) { fail(e); return null; } },
     device: (k: "inputDevice" | "outputDevice", name: string) => void a.saveSettings({ ...settings, [k]: name }),
   };
   const aRef = useRef(a);
   aRef.current = a;
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+  const dialog = useMemo(() => settingsDialog({ apply: applyTheme, save: (s) => aRef.current.saveSettings(s), saved: () => settingsRef.current, close: () => setModal(null) }), []);
 
   // Files dropped on the window are imported at the playhead.
   useEffect(() => {
@@ -224,7 +228,6 @@ export default function App() {
   const trackH = Math.round(settings.fontSize * 7.4);
   const label = view ? (view.path ? fileName(view.path) : view.project.name) : "";
   const loop = { on: tp.loopOn, start: tp.loopStart, end: tp.loopEnd };
-  const preview = useCallback((s: Settings) => applyTheme(s), []);
 
   return (
     <div className="app">
@@ -269,7 +272,7 @@ export default function App() {
           </div>
         </div>
       )}
-      {modal === "settings" ? <SettingsModal initial={settings} onPreview={preview} onSave={a.saveSettings} onClose={() => { applyTheme(settings); setModal(null); }} /> : null}
+      {modal === "settings" ? <SettingsModal initial={settings} onPreview={dialog.preview} onSave={a.saveSettings} onSaveAndClose={dialog.save} onClose={dialog.cancel} /> : null}
       {modal === "about" ? <AboutModal updateCheck={settings.updateCheck} onClose={() => setModal(null)} /> : null}
       {modal === "export" && view ? <ExportModal name={view.project.name} ffmpeg={ffmpeg} loop={loop} onClose={() => setModal(null)} onError={fail} onDone={(r) => { setModal(null); toast(exportSummary(r)); for (const s of r.skipped) toast(s, "warn"); }} /> : null}
       <Toasts items={toasts} onDismiss={(id) => setToasts((t) => t.filter((x) => x.id !== id))} />

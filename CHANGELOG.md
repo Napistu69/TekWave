@@ -34,6 +34,12 @@ Shaping the sound: effects, cleaning up speech, and export choices.
 - The command line gets the same presets and choices (--preset, --rms, --ceiling, --dither).
 - Every part TekWave is built from was checked again: all open-source with permissive licences, nothing
   that phones home. See NOTICE and THIRD_PARTY_NOTICES.md.
+- Fixed before release:
+  - Saving a theme in Settings now keeps it. Before, the window briefly showed the previous theme until
+    you saved a second time.
+  - The gain-reduction meters drop to 0 as soon as playback stops, instead of slowly fading and staying
+    on a stale reading.
+  - The build check that compares version numbers now works on Windows files as well as Linux ones.
 
 ## 0.1.0 (2026-12-12)
 

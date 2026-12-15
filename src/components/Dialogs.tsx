@@ -102,7 +102,7 @@ export function exportSummary(r: ExportReport): string {
   return "Exported " + r.path.split(/[\\/]/).pop() + " (" + r.seconds.toFixed(1) + " s, " + lufsText(r.after.integratedLufs) + (r.peakLimited ? ", held by the peak ceiling" : "") + ")";
 }
 
-export function SettingsModal({ initial, onSave, onPreview, onClose }: { initial: Settings; onSave(s: Settings): Promise<void>; onPreview(s: Settings): void; onClose(): void }) {
+export function SettingsModal({ initial, onSave, onSaveAndClose, onPreview, onClose }: { initial: Settings; onSave(s: Settings): Promise<unknown>; onSaveAndClose(s: Settings): Promise<void>; onPreview(s: Settings): void; onClose(): void }) {
   const [s, setS] = useState<Settings>(initial);
   const [ff, setFf] = useState<FfmpegStatus | null>(null);
   const [busy, setBusy] = useState(false);
@@ -163,7 +163,7 @@ export function SettingsModal({ initial, onSave, onPreview, onClose }: { initial
         <label className="check"><input type="checkbox" checked={s.rememberRecent} onChange={(e) => up({ rememberRecent: e.target.checked })} />Remember recent projects</label>
       </div>
       <div className="row-btns">
-        <button className="btn" onClick={() => void onSave(s).then(onClose)}>Save</button>
+        <button className="btn" onClick={() => void onSaveAndClose(s)}>Save</button>
         <button className="btn ghost" onClick={onClose}>Cancel</button>
       </div>
     </Modal>
