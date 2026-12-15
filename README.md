@@ -6,6 +6,11 @@ account, no cloud, no tracking. MIT licensed.
 
 Part of the TekTribe open-source tools · [overseer.ae](https://overseer.ae)
 
+
+![TekWave 0.2.0 equalizer in the Ember theme, 4K Windows screen](docs/screenshots/tekwave-0.2.0-ember-effects-eq.png)
+
+![TekWave 0.2.0 equalizer in the Jungle theme](docs/screenshots/tekwave-0.2.0-jungle-effects-eq.png)
+
 ## What it does
 
 - **Record** from any microphone onto a track. Takes are saved to disk while you record, so a crash

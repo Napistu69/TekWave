@@ -2,6 +2,9 @@
 
 TekWave uses semantic versioning (major.minor.patch).
 
+## Unreleased (proposed 0.2.1)
+- The release step skips quietly when the release already exists. README screenshots (Ember and Jungle equalizer, 4K).
+
 ## 0.2.0 (2026-12-14)
 
 Shaping the sound: effects, cleaning up speech, and export choices.

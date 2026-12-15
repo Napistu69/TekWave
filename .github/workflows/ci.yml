@@ -152,7 +152,9 @@ jobs:
         run: |
           ls -l release
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "Release $TAG already exists. Releases are never overwritten; bump the version instead." >&2
-            exit 1
+            # Releases are published by hand after the PC check, or were made by an earlier run. Never overwrite
+            # one and never fail because of it: skip quietly (the files stay on this run's artifact page).
+            echo "::notice::Release $TAG already exists, so nothing was uploaded. Releases are never overwritten; bump the version for new files."
+            exit 0
           fi
           gh release create "$TAG" release/* --repo "$GITHUB_REPOSITORY" --title "TekWave ${TAG#v}" --notes "See CHANGELOG.md. Windows: TekWave_${TAG#v}_x64-setup.exe (installer) or TekWave-${TAG#v}-windows-portable.zip (no install). Check downloads against TekWave-${TAG#v}-SHA256SUMS.txt."
