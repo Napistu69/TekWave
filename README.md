@@ -22,9 +22,9 @@ Part of the TekTribe open-source tools · [overseer.ae](https://overseer.ae)
 
 Download from the [releases page](https://github.com/Napistu69/TekWave/releases):
 
-- `TekWave_0.1.0_x64-setup.exe`: the installer. Later versions install over it and keep your shortcuts.
-- `TekWave-0.1.0-windows-portable.zip`: no install. Unzip anywhere and run `TekWave.exe`.
-- `TekWave-0.1.0-SHA256SUMS.txt`: checksums to confirm your download is intact.
+- `TekWave_0.2.0_x64-setup.exe`: the installer. Later versions install over it and keep your shortcuts.
+- `TekWave-0.2.0-windows-portable.zip`: no install. Unzip anywhere and run `TekWave.exe`.
+- `TekWave-0.2.0-SHA256SUMS.txt`: checksums to confirm your download is intact.
 
 Optional: for MP3, Opus, Ogg and M4A export, install [FFmpeg](https://ffmpeg.org/download.html). TekWave
 finds it next to TekWave.exe or on your PATH, or you can set its path in Settings.

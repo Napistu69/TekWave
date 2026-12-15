@@ -5,7 +5,7 @@ import type {
 import type { EqPreset } from "../components/InsertChain";
 
 export const isDesktop = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
-export const VERSION = "0.1.0";
+export const VERSION = "0.2.0";
 export const LINKS = { github: "https://github.com/Napistu69/TekWave", releases: "https://github.com/Napistu69/TekWave/releases", overseer: "https://overseer.ae", ffmpeg: "https://ffmpeg.org/download.html" };
 export const AUDIO_EXTS = ["wav", "wave", "flac", "mp3", "ogg", "oga", "m4a", "mp4", "aac", "aif", "aiff", "opus", "wma", "webm", "mka"];
 

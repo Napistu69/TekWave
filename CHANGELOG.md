@@ -2,6 +2,39 @@
 
 TekWave uses semantic versioning (major.minor.patch).
 
+## 0.2.0 (2026-12-14)
+
+Shaping the sound: effects, cleaning up speech, and export choices.
+
+- Effects on every track and the master, in any order, each with on/off and bypass:
+  - Parametric EQ (bell, shelves, high- and low-pass, notch, band-pass) and graphic EQ (10 or 31 bands),
+    with factory presets including vinyl (RIAA) and tape curves, accurate to within 0.1 dB.
+  - Noise gate / expander: silences the hiss between phrases.
+  - Compressor: evens out loud and quiet parts. It can listen through a bass filter (so drums don't make
+    everything pump) or to another track: put it on the music and point it at the voice, and the music
+    dips whenever someone talks.
+  - Limiter: a ceiling nothing goes over, including the peaks between samples.
+  - A gain-reduction meter shows how far these are turning the sound down while it plays.
+- Cleaning up speech (each makes a new audio file; the original stays and Undo works):
+  - Reduce noise: removes steady background noise behind voices.
+  - Shorten pauses: trims long silences. Later clips on the track move up so no gap is left
+    (switch this off with "Close the gap"; the choice is saved in Settings).
+  - Auto duck: lowers music by 12 dB wherever a voice track is talking, easing in and out.
+  - Remove DC offset and invert polarity.
+- Speed and pitch: make a clip faster or slower without changing its pitch, or change the pitch without
+  changing its length, or both.
+- Loudness:
+  - Live loudness while playing: the last 0.4 seconds and the last 3 seconds, in LUFS.
+  - Plain RMS level as a target too (audiobook sites ask for it), for clips and for export.
+- Export:
+  - Presets in one click: Podcast, Music streaming, Broadcast, 16-bit master, Lossless share,
+    Audiobook (ACX) and Archive.
+  - Noise-shaped dither for 16-bit files: the faint hiss that rounding leaves is moved up high, where
+    ears hear it least.
+- The command line gets the same presets and choices (--preset, --rms, --ceiling, --dither).
+- Every part TekWave is built from was checked again: all open-source with permissive licences, nothing
+  that phones home. See NOTICE and THIRD_PARTY_NOTICES.md.
+
 ## 0.1.0 (2026-12-12)
 
 First release: edit and record.

@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import libRs from "../../src-tauri/src/lib.rs?raw";
-import { COMMANDS } from "./api";
+import { COMMANDS, VERSION } from "./api";
+import pkg from "../../package.json";
+import tauriConf from "../../src-tauri/tauri.conf.json";
+import cargoToml from "../../Cargo.toml?raw";
+import changelog from "../../CHANGELOG.md?raw";
 import { dbText, fileName, grFill, grText, liveLufsText, meterFill, timecode, toDb } from "./format";
 import { SHORTCUTS, shortcutFor } from "./shortcuts";
 import { DEFAULT_SETTINGS, THEMES, normalizeSettings, resolveTheme, themeKey } from "./theme";
@@ -164,5 +168,14 @@ describe("gain-reduction meter and close-the-gap setting", () => {
     expect(DEFAULT_SETTINGS.closeGaps).toBe(true);
     expect(normalizeSettings({}).closeGaps).toBe(true);
     expect(normalizeSettings({ closeGaps: false }).closeGaps).toBe(false);
+  });
+});
+
+describe("version", () => {
+  it("is the same everywhere the repo keeps it, and the changelog leads with it", () => {
+    expect(pkg.version).toBe(VERSION);
+    expect(tauriConf.version).toBe(VERSION);
+    expect(cargoToml).toMatch(new RegExp("\\[workspace\\.package\\]\\nversion = \"" + VERSION.replace(/\./g, "\\.") + "\""));
+    expect(changelog.match(/^## (\S+)/m)?.[1]).toBe(VERSION);
   });
 });
