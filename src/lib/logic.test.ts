@@ -65,7 +65,7 @@ describe("themes", () => {
   it("Jungle uses the agreed colours", () => {
     const j = resolveTheme({ ...DEFAULT_SETTINGS, theme: "jungle" });
     expect(j.text).toBe("#ffffff");
-    expect(j.accent).toBe("#005500");
+    expect(j.accent).toBe("#55ff00");
     expect(j.bg3).toBe("#00aa00");
     expect(j.button).toBe("#00ff7f");
   });

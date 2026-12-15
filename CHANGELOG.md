@@ -4,6 +4,7 @@ TekWave uses semantic versioning (major.minor.patch).
 
 ## Unreleased (proposed 0.2.1)
 - The release step skips quietly when the release already exists. README screenshots (Ember and Jungle equalizer, 4K).
+- Jungle theme accent changed to #55FF00 (was #005500); other Jungle colours unchanged.
 
 ## 0.2.0 (2026-12-14)
 
