@@ -211,6 +211,17 @@ input[type="checkbox"], input[type="range"] { accent-color: var(--accent2); }
 .fx-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
 .fx-grid .btn { justify-content: center; }
 .eq { display: flex; flex-direction: column; gap: 4px; }
+.chain { display: flex; flex-direction: column; gap: 6px; }
+.insert { display: flex; flex-direction: column; gap: 5px; padding: 6px; border-radius: 0.6rem; border: 1px solid color-mix(in srgb, var(--text) 14%, transparent); background: color-mix(in srgb, var(--bg2) 55%, transparent); }
+.insert.off { opacity: 0.55; }
+.insert-head { display: flex; align-items: center; gap: 4px; }
+.insert-name { flex: 1; font-weight: 600; font-size: 0.84rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.insert-head .icon-btn.on { color: var(--accent); }
+.band { display: flex; flex-direction: column; gap: 3px; padding: 4px 0; border-top: 1px dashed color-mix(in srgb, var(--text) 12%, transparent); }
+.band-head { display: flex; align-items: center; gap: 6px; }
+.band-head select { flex: 1; min-width: 0; }
+.eq select { font-size: 0.78rem; }
+.fx-panel .cslider.geq { grid-template-columns: 4.2rem minmax(0, 1fr) 3.2rem; font-size: 0.72rem; }
 
 /* Status bar */
 .statusbar { flex: none; display: flex; align-items: center; gap: 14px; padding: 3px 10px; font-size: 0.84rem; border-radius: 0.7rem; }
