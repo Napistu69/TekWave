@@ -4,7 +4,9 @@
 Every npm package and every Rust crate is checked. The rules:
   * Shipped in the app: only MIT, Apache-2.0, BSD, ISC, Zlib or Unicode licences
     (when a package offers a choice, the most permissive choice is used),
-    plus MPL-2.0 crates from Tauri's webview layer, used unchanged and named in NOTICE.
+    (when a package offers a choice, the most permissive choice is used), Unlicense or CC0.
+    No MPL-2.0 in the app. Proc-macro crates and everything they pull in run only while
+    compiling, so they count as build tools, not as shipped.
   * Anywhere (shipped, build or dev tools): no GPL, AGPL, LGPL, SSPL, no proprietary,
     no unknown licence.
 "Shipped" npm packages are the ones Vite actually bundled into the app
@@ -37,10 +39,10 @@ NETWORK = {"reqwest", "hyper", "ureq", "isahc", "curl", "curl-sys", "attohttpc",
            "tauri-plugin-shell", "tauri-plugin-websocket", "tauri-plugin-upload", "sentry", "sentry-core", "posthog-rs", "axios", "@sentry/browser", "posthog-js"}
 ALLOWED = {
     "MIT", "MIT-0", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "0BSD", "ISC", "Zlib",
-    "Unicode-3.0", "Unicode-DFS-2016",
+    "Unicode-3.0", "Unicode-DFS-2016", "Unlicense", "CC0-1.0",
 }
 # Permissive but outside the shipped allow-list: fine for build/dev tools only.
-OTHER_PERMISSIVE = {"Unlicense", "CC0-1.0", "BSL-1.0", "CC-BY-4.0", "BlueOak-1.0.0", "Python-2.0", "PSF-2.0", "CDLA-Permissive-2.0"}
+OTHER_PERMISSIVE = {"BSL-1.0", "CC-BY-4.0", "BlueOak-1.0.0", "Python-2.0", "PSF-2.0", "CDLA-Permissive-2.0"}
 # Packages whose metadata names a licence family instead of an SPDX id. Each was checked by
 # reading the package's LICENSE file; the override is the exact licence that file contains.
 OVERRIDES = {}
@@ -105,29 +107,53 @@ def npm_packages():
     return out
 
 
-def cargo_packages():
-    def run(extra):
-        r = subprocess.run(["cargo", "metadata", "--format-version", "1", "--locked", *extra], cwd=ROOT, check=True, capture_output=True)
-        return json.loads(r.stdout)
+TARGETS = ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu", "aarch64-apple-darwin"]
+TREE_LINE = re.compile(r"^(\S+) v(\S+)")
 
-    allm = run([])
+
+def shipped_closure(target):
+    """Crates compiled into the app for one target, as name@version.
+
+    Uses "cargo tree", which resolves features the way the build does (resolver 2): a crate
+    used both by a build script or proc-macro and by the app is built twice with different
+    features, and only the app's copy counts. "cargo metadata" merges those features, which
+    wrongly pulled in, for example, dom_query and its MPL CSS parser, used only when Tauri
+    processes HTML at compile time. Build dependencies, dev dependencies and proc-macros (with
+    everything below them) are left out.
+    """
+    r = subprocess.run(["cargo", "tree", "--locked", "-p", ROOT_PKG, "--target", target, "-e", "normal,no-proc-macro",
+                        "--prefix", "none", "--format", "{p}"], cwd=ROOT, check=True, capture_output=True, text=True)
+    out = set()
+    for line in r.stdout.splitlines():
+        m = TREE_LINE.match(line.strip())
+        if m:
+            out.add(m.group(1) + "@" + m.group(2))
+    return out
+
+
+def merged_closure(target):
+    """The old method, kept to show the difference in scripts/test_license_audit.py: normal
+    dependencies from "cargo metadata", whose resolve merges features across build and app."""
+    r = subprocess.run(["cargo", "metadata", "--format-version", "1", "--locked", "--filter-platform", target], cwd=ROOT, check=True, capture_output=True)
+    m = json.loads(r.stdout)
+    nodes = {n["id"]: n for n in m["resolve"]["nodes"]}
+    pk = {p["id"]: p for p in m["packages"]}
+    stack, seen = [next(p["id"] for p in m["packages"] if p["name"] == ROOT_PKG)], set()
+    while stack:
+        i = stack.pop()
+        if i in seen or any("proc-macro" in t["kind"] for t in pk[i]["targets"]):
+            continue
+        seen.add(i)
+        stack += [d["pkg"] for d in nodes[i]["deps"] if any(k["kind"] is None for k in d["dep_kinds"])]
+    return {pk[i]["name"] + "@" + pk[i]["version"] for i in seen}
+
+
+def cargo_packages():
+    r = subprocess.run(["cargo", "metadata", "--format-version", "1", "--locked"], cwd=ROOT, check=True, capture_output=True)
+    allm = json.loads(r.stdout)
     shipped = set()
-    for target in ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu", "aarch64-apple-darwin"]:
-        m = run(["--filter-platform", target])
-        nodes = {n["id"]: n for n in m["resolve"]["nodes"]}
-        pk = {p["id"]: p for p in m["packages"]}
-        root_id = next(p["id"] for p in m["packages"] if p["name"] == ROOT_PKG)
-        stack, seen = [root_id], set()
-        while stack:
-            i = stack.pop()
-            if i in seen:
-                continue
-            seen.add(i)
-            for d in nodes[i]["deps"]:
-                if any(k["kind"] is None for k in d["dep_kinds"]):
-                    stack.append(d["pkg"])
-        for i in seen:
-            shipped.add(pk[i]["name"] + "@" + pk[i]["version"])
+    for target in TARGETS:
+        shipped |= shipped_closure(target)
     out = []
     for p in allm["packages"]:
         if p["name"] in OURS and not p.get("source"):
@@ -163,10 +189,10 @@ def main():
             overridden.append(f"  {p['eco']} {p['name']}@{p['version']}  {p['license']} -> {o[0]}  ({o[1]})")
             p["license"] = o[0]
         p["class"] = classify(p["license"])
-    bad = [p for p in pkgs if p["class"] in ("copyleft", "unknown") or (p["shipped"] and p["class"] == "permissive")]
+    bad = [p for p in pkgs if p["class"] in ("copyleft", "unknown") or (p["shipped"] and p["class"] in ("permissive", "mpl"))]
     forbid = forbidden(pkgs)
     net = network(pkgs)
-    mpl = [p for p in pkgs if p["class"] == "mpl"]
+    mpl = [p for p in pkgs if p["class"] == "mpl" and not p["shipped"]]
     tools_only = [p for p in pkgs if p["class"] == "permissive" and not p["shipped"]]
     counts = {}
     for p in pkgs:
@@ -181,11 +207,11 @@ def main():
     if bundled_npm() is None:
         lines += ["", "NOTE: dist/bundled-packages.json not found; every non-dev npm package counted as shipped."]
     lines += ["", f"Licence metadata corrected after reading the LICENSE file: {len(overridden)}"] + overridden
-    lines += ["", f"Problems (GPL/AGPL/LGPL/SSPL, unknown, or a shipped licence outside the allow-list): {len(bad)}"]
+    lines += ["", f"Problems (GPL/AGPL/LGPL/SSPL, unknown, or a shipped licence outside the allow-list, MPL included): {len(bad)}"]
     lines += [f"  {p['eco']} {p['name']}@{p['version']}  {p['license'] or '(no license field)'}{tag(p)}" for p in bad]
     lines += ["", f"Forbidden copyleft image stacks (libvips/sharp, ImageMagick, GraphicsMagick, GIMP, tldraw, libheif, x265, FFmpeg, LibRaw, real node-canvas) found: {len(forbid)}"] + forbid
     lines += ["", f"Network or telemetry packages shipped in the app: {len(net)}"] + net
-    lines += ["", f"MPL-2.0 (allowed unchanged, listed in NOTICE): {len(mpl)}"]
+    lines += ["", f"MPL-2.0 in build tools only (compile-time code generators, not in the app): {len(mpl)}"]
     lines += [f"  {p['eco']} {p['name']}@{p['version']}  {p['license']}{tag(p)}" for p in mpl]
     lines += ["", f"Other permissive licences, build/dev tools only (not in the app): {len(tools_only)}"]
     lines += [f"  {p['eco']} {p['name']}@{p['version']}  {p['license']}" for p in tools_only]
@@ -212,7 +238,8 @@ def write_third_party(pkgs):
         "so do not edit it by hand.",
         "",
         "Where a package offers a choice of licences, TekWave uses it under the permissive one.",
-        "The MPL-2.0 crates are used unchanged; see NOTICE for their source links.",
+        "Nothing here is MPL, GPL, AGPL, LGPL or SSPL. Packages marked Unicode-3.0 include Unicode",
+        "data under the permissive Unicode License v3 (https://www.unicode.org/license.txt).",
         "",
     ]
     for eco, title in (("npm", "JavaScript (bundled into the app window)"), ("cargo", "Rust (compiled into the app on Windows, macOS or Linux)")):
