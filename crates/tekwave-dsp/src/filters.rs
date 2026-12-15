@@ -125,43 +125,90 @@ pub fn tc_analog(freq: f64, poles_us: &[f64], zeros_us: &[f64]) -> f64 {
     zeros_us.iter().map(m).product::<f64>() / poles_us.iter().map(m).product::<f64>()
 }
 
-/// A time-constant curve as first-order sections. Each analog root is placed with the matched-z
-/// map (z = exp(-T / tau)), and each section gets one extra real root chosen so its gain at
-/// Nyquist equals the analog gain there (DC is exact by construction). This avoids the large
-/// treble error a plain bilinear transform gives near Nyquist at 44.1 and 48 kHz. Each section is
-/// then tuned together (see refine) to follow the analog curve up to 20 kHz.
-pub fn time_constant(rate: f64, poles_us: &[f64], zeros_us: &[f64]) -> Vec<Coeffs> {
-    let t = 1.0 / rate;
-    let wn = PI * rate; // Nyquist in rad/s
-    let mut out = Vec::new();
-    for &tp in poles_us {
-        let tau = tp * 1e-6;
-        let a = (-t / tau).exp();
-        let r = 1.0 / (1.0 + (wn * tau).powi(2)).sqrt();
-        let k = r * (1.0 + a) / (1.0 - a);
-        let c = (1.0 - k) / (1.0 + k);
-        let g = (1.0 - a) / (1.0 + c);
-        out.push(Coeffs { b0: g, b1: g * c, b2: 0.0, a1: -a, a2: 0.0 });
+/// A time-constant curve (analog poles and zeros given as time constants) as first-order digital
+/// sections. Design:
+/// 1. Start from the matched-z map: each root at z = exp(-T / tau).
+/// 2. Tune all zeros and poles together (Nelder-Mead, adaptive) so the curve, read relative to
+///    ref_hz, follows the analog one on a log grid from 20 Hz to min(20 kHz, 0.45 x rate). The
+///    error measure tightens step by step from an L2 norm to the worst case, which keeps the
+///    search out of the kinks of a pure worst-case cost.
+/// 3. If the worst error is still above 0.02 dB (curves with treble poles at 44.1 and 48 kHz,
+///    such as RIAA and FM de-emphasis), add one more first-order section and tune again.
+///
+/// Results are cached per rate and curve, because the search takes tens of milliseconds and
+/// chains are rebuilt on every edit. Never called on the audio thread.
+pub fn time_constant(rate: f64, poles_us: &[f64], zeros_us: &[f64], ref_hz: f64) -> Vec<Coeffs> {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    type Key = (u64, Vec<u64>, Vec<u64>, u64);
+    static CACHE: OnceLock<Mutex<HashMap<Key, Vec<Coeffs>>>> = OnceLock::new();
+    let key: Key = (rate.to_bits(), poles_us.iter().map(|v| v.to_bits()).collect(), zeros_us.iter().map(|v| v.to_bits()).collect(), ref_hz.to_bits());
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Some(hit) = cache.lock().ok().and_then(|c| c.get(&key).cloned()) {
+        return hit;
     }
-    for &tz in zeros_us {
-        let tau = tz * 1e-6;
-        let b = (-t / tau).exp();
-        let r = (1.0 + (wn * tau).powi(2)).sqrt();
-        let k = r * (1.0 - b) / (1.0 + b);
-        let d = (k - 1.0) / (k + 1.0);
-        let g = (1.0 + d) / (1.0 - b);
-        out.push(Coeffs { b0: g, b1: -g * b, b2: 0.0, a1: d, a2: 0.0 });
+    let out = design_time_constant(rate, poles_us, zeros_us, ref_hz);
+    if let Ok(mut c) = cache.lock() {
+        if c.len() > 256 {
+            c.clear();
+        }
+        c.insert(key, out.clone());
     }
-    refine(rate, &mut out, |f| tc_analog(f, poles_us, zeros_us));
     out
+}
+
+/// Worst error in dB of a time-constant design against the analog curve (both read relative to
+/// ref_hz), on the same grid the design uses.
+pub fn time_constant_error(rate: f64, secs: &[Coeffs], poles_us: &[f64], zeros_us: &[f64], ref_hz: f64) -> f64 {
+    let fit = Fit::new(rate, poles_us, zeros_us, ref_hz);
+    let v: Vec<f64> = secs.iter().flat_map(|s| [s.b1 / s.b0, s.a1]).collect();
+    fit.cost(&v, 0.0)
 }
 
 const GRID: usize = 64;
 
-/// Log-spaced check points from 20 Hz to min(20 kHz, 0.45 x rate).
-fn grid(rate: f64) -> [f64; GRID + 1] {
-    let top = (0.45 * rate).min(20000.0);
-    std::array::from_fn(|i| 20.0 * (top / 20.0f64).powf(i as f64 / GRID as f64))
+struct Fit {
+    cw: [f64; GRID + 1],
+    cw_ref: f64,
+    want_db: [f64; GRID + 1],
+}
+
+impl Fit {
+    fn new(rate: f64, poles_us: &[f64], zeros_us: &[f64], ref_hz: f64) -> Fit {
+        let top = (0.45 * rate).min(20000.0);
+        let fr: [f64; GRID + 1] = std::array::from_fn(|i| 20.0 * (top / 20.0f64).powf(i as f64 / GRID as f64));
+        let r = ref_hz.clamp(1.0, 0.45 * rate);
+        let at_ref = tc_analog(r, poles_us, zeros_us);
+        Fit {
+            cw: fr.map(|f| (2.0 * PI * f / rate).cos()),
+            cw_ref: (2.0 * PI * r / rate).cos(),
+            want_db: fr.map(|f| 20.0 * (tc_analog(f, poles_us, zeros_us) / at_ref).log10()),
+        }
+    }
+    /// dB of the sections (pairs zero c, pole p; unity at DC) at cos(w).
+    fn db(v: &[f64], cw: f64) -> f64 {
+        v.as_chunks::<2>().0.iter().map(|[c, p]| 20.0 * first_order_mag(*c, *p, cw).log10()).sum()
+    }
+    /// L-norm of the error (0 = worst case). Roots must stay inside the unit circle.
+    fn cost(&self, v: &[f64], norm: f64) -> f64 {
+        if v.iter().any(|x| !x.is_finite() || x.abs() >= 0.999) {
+            return 1e9;
+        }
+        let r = Fit::db(v, self.cw_ref);
+        let errs = self.cw.iter().zip(&self.want_db).map(|(cw, w)| (Fit::db(v, *cw) - r - w).abs());
+        if norm == 0.0 {
+            errs.fold(0.0, f64::max)
+        } else {
+            errs.map(|e| e.powf(norm)).sum::<f64>().powf(1.0 / norm)
+        }
+    }
+    fn tune(&self, mut v: Vec<f64>) -> (Vec<f64>, f64) {
+        for norm in [2.0, 4.0, 8.0, 16.0, 32.0, 64.0, 0.0] {
+            v = nelder_mead(v, |x| self.cost(x, norm));
+        }
+        let e = self.cost(&v, 0.0);
+        (v, e)
+    }
 }
 
 /// |g(1 + c/z)/(1 + p/z)| at cos(w), with g set for unity gain at DC.
@@ -169,78 +216,107 @@ fn first_order_mag(c: f64, p: f64, cw: f64) -> f64 {
     (1.0 + p) / (1.0 + c) * ((1.0 + c * c + 2.0 * c * cw) / (1.0 + p * p + 2.0 * p * cw)).sqrt()
 }
 
-/// Tune the first-order sections' zeros and poles so their product follows the analog curve
-/// across the audio band (worst-case dB error, Nelder-Mead per section, two rounds, starting
-/// from the matched-z design). Runs when the chain is built, never on the audio thread. Keeps
-/// the starting design if tuning does not make the whole curve better.
-fn refine(rate: f64, secs: &mut [Coeffs], target: impl Fn(f64) -> f64) {
-    let fr = grid(rate);
-    let cw: [f64; GRID + 1] = fr.map(|f| (2.0 * PI * f / rate).cos());
-    let want: [f64; GRID + 1] = fr.map(&target);
-    let to_cp = |s: &Coeffs| [s.b1 / s.b0, s.a1];
-    let total_err = |cps: &[[f64; 2]]| {
-        (0..=GRID).map(|i| (20.0 * (cps.iter().map(|v| first_order_mag(v[0], v[1], cw[i])).product::<f64>() / want[i]).log10()).abs()).fold(0.0, f64::max)
-    };
-    let mut cps: Vec<[f64; 2]> = secs.iter().map(to_cp).collect();
-    let start_err = total_err(&cps);
-    for _round in 0..3 {
-        for k in 0..cps.len() {
-            let rest: [f64; GRID + 1] = std::array::from_fn(|i| cps.iter().enumerate().filter(|(j, _)| *j != k).map(|(_, v)| first_order_mag(v[0], v[1], cw[i])).product());
-            let cost = |v: [f64; 2]| {
-                if v[0].abs() >= 0.999 || v[1].abs() >= 0.999 {
-                    return f64::INFINITY;
-                }
-                (0..=GRID).map(|i| (20.0 * (first_order_mag(v[0], v[1], cw[i]) * rest[i] / want[i]).log10()).abs()).fold(0.0, f64::max)
-            };
-            // Restarts shake the simplex loose from the kinks of a worst-case cost.
-            for step in [0.05, 0.01, 0.002, 0.0005] {
-                cps[k] = nelder_mead(cps[k], step, &cost);
-            }
+fn design_time_constant(rate: f64, poles_us: &[f64], zeros_us: &[f64], ref_hz: f64) -> Vec<Coeffs> {
+    let t = 1.0 / rate;
+    let mut start = Vec::new();
+    for &tp in poles_us {
+        start.extend([0.0, -(-t / (tp * 1e-6)).exp()]);
+    }
+    for &tz in zeros_us {
+        start.extend([-(-t / (tz * 1e-6)).exp(), 0.0]);
+    }
+    if start.is_empty() {
+        return Vec::new();
+    }
+    let fit = Fit::new(rate, poles_us, zeros_us, ref_hz);
+    let (mut best, mut err) = fit.tune(start.clone());
+    let start_err = fit.cost(&start, 0.0);
+    if start_err < err {
+        (best, err) = (start, start_err);
+    }
+    if err > 0.02 {
+        let mut more = best.clone();
+        more.extend([0.0, 0.0]);
+        let (m, e) = fit.tune(more);
+        if e < err {
+            best = m;
         }
     }
-    if total_err(&cps) < start_err {
-        for (s, v) in secs.iter_mut().zip(&cps) {
-            let g = (1.0 + v[1]) / (1.0 + v[0]);
-            *s = Coeffs { b0: g, b1: g * v[0], b2: 0.0, a1: v[1], a2: 0.0 };
-        }
-    }
+    best.as_chunks::<2>()
+        .0
+        .iter()
+        .map(|[c, p]| {
+            let g = (1.0 + p) / (1.0 + c);
+            Coeffs { b0: g, b1: g * c, b2: 0.0, a1: *p, a2: 0.0 }
+        })
+        .collect()
 }
 
-fn nelder_mead(s0: [f64; 2], step: f64, cost: &impl Fn([f64; 2]) -> f64) -> [f64; 2] {
-    let mut pts = [s0, [s0[0] + step, s0[1]], [s0[0], s0[1] + step]];
-    let mut val = pts.map(cost);
-    for _ in 0..300 {
-        let mut idx = [0usize, 1, 2];
-        idx.sort_by(|a, b| val[*a].total_cmp(&val[*b]));
-        let (b, m, w) = (idx[0], idx[1], idx[2]);
-        if (val[w] - val[b]).abs() < 1e-9 && (pts[w][0] - pts[b][0]).abs() + (pts[w][1] - pts[b][1]).abs() < 1e-10 {
+/// Adaptive Nelder-Mead (Gao and Han 2012 parameters), stopping like SciPy's: when the simplex
+/// spans less than 1e-12 in every coordinate and in cost, or after 4000 x n iterations.
+fn nelder_mead(x0: Vec<f64>, f: impl Fn(&[f64]) -> f64) -> Vec<f64> {
+    let n = x0.len();
+    let nf = n as f64;
+    let (rho, chi, psi, sigma) = (1.0, 1.0 + 2.0 / nf, 0.75 - 1.0 / (2.0 * nf), 1.0 - 1.0 / nf);
+    let mut sim: Vec<Vec<f64>> = vec![x0.clone()];
+    for k in 0..n {
+        let mut y = x0.clone();
+        y[k] = if y[k] != 0.0 { 1.05 * y[k] } else { 0.00025 };
+        sim.push(y);
+    }
+    let mut fs: Vec<f64> = sim.iter().map(|x| f(x)).collect();
+    let mut order: Vec<usize> = (0..=n).collect();
+    for _ in 0..4000 * n {
+        order.sort_by(|a, b| fs[*a].total_cmp(&fs[*b]));
+        sim = order.iter().map(|i| sim[*i].clone()).collect();
+        fs = order.iter().map(|i| fs[*i]).collect();
+        order = (0..=n).collect();
+        let spread_x = sim[1..].iter().flat_map(|x| x.iter().zip(&sim[0]).map(|(a, b)| (a - b).abs())).fold(0.0, f64::max);
+        let spread_f = fs[1..].iter().map(|v| (v - fs[0]).abs()).fold(0.0, f64::max);
+        if spread_x <= 1e-12 && spread_f <= 1e-14 {
             break;
         }
-        let cen = [(pts[b][0] + pts[m][0]) / 2.0, (pts[b][1] + pts[m][1]) / 2.0];
-        let at = |t: f64| [cen[0] + t * (pts[w][0] - cen[0]), cen[1] + t * (pts[w][1] - cen[1])];
-        let r = at(-1.0);
-        let fr = cost(r);
-        if fr < val[b] {
-            let e = at(-2.0);
-            let fe = cost(e);
-            (pts[w], val[w]) = if fe < fr { (e, fe) } else { (r, fr) };
-        } else if fr < val[m] {
-            (pts[w], val[w]) = (r, fr);
-        } else {
-            let k = at(0.5);
-            let fk = cost(k);
-            if fk < val[w] {
-                (pts[w], val[w]) = (k, fk);
+        let xbar: Vec<f64> = (0..n).map(|j| sim[..n].iter().map(|x| x[j]).sum::<f64>() / nf).collect();
+        let pt = |t: f64| -> Vec<f64> { (0..n).map(|j| (1.0 + t) * xbar[j] - t * sim[n][j]).collect() };
+        let xr = pt(rho);
+        let fr = f(&xr);
+        let mut shrink = false;
+        if fr < fs[0] {
+            let xe = pt(rho * chi);
+            let fe = f(&xe);
+            if fe < fr {
+                (sim[n], fs[n]) = (xe, fe);
             } else {
-                for i in [m, w] {
-                    pts[i] = [(pts[i][0] + pts[b][0]) / 2.0, (pts[i][1] + pts[b][1]) / 2.0];
-                    val[i] = cost(pts[i]);
-                }
+                (sim[n], fs[n]) = (xr, fr);
+            }
+        } else if fr < fs[n - 1] {
+            (sim[n], fs[n]) = (xr, fr);
+        } else if fr < fs[n] {
+            let xc = pt(psi * rho);
+            let fc = f(&xc);
+            if fc <= fr {
+                (sim[n], fs[n]) = (xc, fc);
+            } else {
+                shrink = true;
+            }
+        } else {
+            let xcc = pt(-psi);
+            let fcc = f(&xcc);
+            if fcc < fs[n] {
+                (sim[n], fs[n]) = (xcc, fcc);
+            } else {
+                shrink = true;
+            }
+        }
+        if shrink {
+            for k in 1..=n {
+                sim[k] = (0..n).map(|j| sim[0][j] + sigma * (sim[k][j] - sim[0][j])).collect();
+                fs[k] = f(&sim[k]);
             }
         }
     }
-    let best = (0..3).min_by(|a, b| val[*a].total_cmp(&val[*b])).unwrap_or(0);
-    if val[best] < cost(s0) { pts[best] } else { s0 }
+    let best = (0..=n).min_by(|a, b| fs[*a].total_cmp(&fs[*b])).unwrap_or(0);
+    sim.swap_remove(best)
 }
 
 /// The sections for one EQ band at a sample rate (empty when the band does nothing).
@@ -259,7 +335,7 @@ pub fn band_sections(b: &EqBand, rate: f64) -> Vec<Coeffs> {
         BandType::Notch => vec![notch(rate, f, b.q)],
         BandType::Bandpass => vec![bandpass(rate, f, b.q)],
         BandType::TimeConstant => {
-            let mut s = time_constant(rate, &b.poles_us, &b.zeros_us);
+            let mut s = time_constant(rate, &b.poles_us, &b.zeros_us, b.ref_hz);
             // 0 dB at the reference frequency (e.g. RIAA reads 0 dB at 1 kHz).
             let at_ref: f64 = s.iter().map(|c| c.response_db(rate, b.ref_hz.min(0.45 * rate))).sum();
             if let Some(first) = s.first_mut() {

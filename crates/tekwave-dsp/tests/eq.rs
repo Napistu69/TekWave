@@ -230,13 +230,21 @@ fn factory_presets_load_and_follow_their_standards() {
         for (r, e) in RATES.iter().zip(&errs) {
             assert!(*e < LIMIT, "{} at {r} Hz is off by {e:.3} dB", p.file);
         }
+        // Above the tuned band (20 kHz up to Nyquist) the curve must not run away either.
+        for rate in RATES {
+            let eq = EqProc::param(&p.params, rate);
+            let norm = 20.0 * tc_analog(b.ref_hz, &b.poles_us, &b.zeros_us).log10();
+            for f in [20000.0, 0.47 * rate as f64, 0.499 * rate as f64] {
+                let d = eq.response_db(rate, f) - (20.0 * tc_analog(f, &b.poles_us, &b.zeros_us).log10() - norm);
+                assert!(d.abs() < 3.0, "{} at {rate} Hz, {f:.0} Hz: {d:.2} dB off", p.file);
+            }
+        }
         let eq = EqProc::param(&p.params, 48000);
         assert!(eq.response_db(48000, b.ref_hz).abs() < 1e-9, "{} reads 0 dB at {} Hz", p.file, b.ref_hz);
     }
 }
-/// Measured worst errors (20 Hz to 20 kHz): RIAA 0.52 dB at 44.1 kHz, 0.34 at 48k, 0.015 at 96k;
-/// FM 0.24 / 0.15 / 0.006; CD and tape curves at most 0.023 dB.
-const LIMIT: f64 = 0.6;
+/// Worst error allowed, 20 Hz to min(20 kHz, 0.45 x rate), at 44.1, 48 and 96 kHz.
+const LIMIT: f64 = 0.1;
 
 #[test]
 fn preset_loader_never_panics_and_clamps() {
@@ -286,4 +294,25 @@ fn preset_loader_never_panics_and_clamps() {
     assert!(ok > 50, "plenty of mutations still load ({ok})");
     assert!(presets::parse("{\"format\":\"something-else\",\"version\":1,\"name\":\"x\"}").is_err());
     assert!(presets::parse(&base.replace("\"version\": 1", "\"version\": 2")).is_err());
+}
+
+#[test]
+fn riaa_is_within_a_tenth_of_a_db_at_44_1_and_48_khz() {
+    let riaa = presets::factory().into_iter().find(|p| p.file == "riaa-playback.tekeq.json").unwrap();
+    for rate in [44100, 48000] {
+        let e = tc_error(&riaa.params.bands[0], rate);
+        assert!(e <= 0.1, "RIAA at {rate} Hz is off by {e:.3} dB");
+    }
+}
+
+#[test]
+fn time_constant_designs_are_cached_and_identical() {
+    let b = &presets::factory()[0].params.bands[0];
+    let t = std::time::Instant::now();
+    let a = band_sections(b, 44100.0);
+    let first = t.elapsed();
+    let t = std::time::Instant::now();
+    let again = band_sections(b, 44100.0);
+    assert!(t.elapsed() <= first.max(std::time::Duration::from_micros(200)));
+    assert_eq!(format!("{a:?}"), format!("{again:?}"));
 }
