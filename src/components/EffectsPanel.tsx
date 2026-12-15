@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { SlidersHorizontal, Wand2, ArrowLeftRight, VolumeX, TrendingUp, TrendingDown, Copy, Trash2 } from "lucide-react";
 import { CommitSlider } from "./CommitSlider";
 import { dbText, seconds } from "../lib/format";
@@ -16,6 +17,7 @@ export const NORMALIZE_PRESETS: { label: string; hint: string; fx: ClipFx }[] = 
 export function EffectsPanel({ p, selection, selTrack, ripple, presets, onEdit, onFx }: {
   p: Project; selection: string[]; selTrack: string | null; ripple: boolean; presets: EqPreset[]; onEdit(e: Edit): void; onFx(fx: ClipFx, label: string): void;
 }) {
+  const [closeGap, setCloseGap] = useState(true);
   const track = p.tracks.find((t) => t.id === selTrack) ?? null;
   const clips = p.clips.filter((c) => selection.includes(c.id));
   const first = clips[0];
@@ -43,7 +45,8 @@ export function EffectsPanel({ p, selection, selTrack, ripple, presets, onEdit, 
               <button className="btn ghost small" title="Play the clip backwards (makes a new audio file; the original stays)" onClick={() => onFx({ kind: "reverse" }, "Reversed")}><ArrowLeftRight className="icon" />Reverse</button>
               <button className="btn ghost small" title="Make the clip silent (makes a new audio file)" onClick={() => onFx({ kind: "silence" }, "Silenced")}><VolumeX className="icon" />Silence</button>
               <button className="btn ghost small" title="Reduce steady background noise behind speech (RNNoise; makes a new audio file)" onClick={() => onFx({ kind: "denoise", mix: 1 }, "Noise reduced")}>Reduce noise</button>
-              <button className="btn ghost small" title="Shorten pauses longer than half a second (quieter than -50 dB) to 0.2 s" onClick={() => onFx({ kind: "truncate_silence", threshold_db: -50, min_ms: 500, keep_ms: 200 }, "Pauses shortened")}>Shorten pauses</button>
+              <button className="btn ghost small" title={"Shorten pauses longer than half a second (quieter than -50 dB) to 0.2 s" + (closeGap ? "; later clips on the track move up" : "; later clips stay put")} onClick={() => onFx({ kind: "truncate_silence", threshold_db: -50, min_ms: 500, keep_ms: 200, ripple: closeGap }, "Pauses shortened")}>Shorten pauses</button>
+              <label className="check small" title="Move later clips on the same track up so no gap is left"><input type="checkbox" checked={closeGap} onChange={(e) => setCloseGap(e.target.checked)} />Close the gap</label>
               <button className="btn ghost small" title="Centre the waveform on zero (removes DC offset)" onClick={() => onFx({ kind: "remove_dc" }, "DC removed")}>Remove DC</button>
               <button className="btn ghost small" title="Flip the waveform upside down (polarity)" onClick={() => onFx({ kind: "invert" }, "Inverted")}>Invert</button>
               <button className="btn ghost small" title="Copy the clip right after itself (Ctrl+D)" onClick={() => onEdit({ op: "duplicate_clips", clips: clips.map((c) => c.id) })}><Copy className="icon" />Duplicate</button>

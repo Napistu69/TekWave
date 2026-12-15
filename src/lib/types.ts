@@ -69,7 +69,7 @@ export type ClipFx =
   | { kind: "fade"; edge: Edge; len: number; curve?: Curve }
   | { kind: "remove_dc" }
   | { kind: "invert" }
-  | { kind: "truncate_silence"; threshold_db: number; min_ms: number; keep_ms: number }
+  | { kind: "truncate_silence"; threshold_db: number; min_ms: number; keep_ms: number; ripple?: boolean }
   | { kind: "denoise"; mix: number };
 
 export interface Measurement { integratedLufs: number | null; samplePeakDb: number; truePeakDb: number }

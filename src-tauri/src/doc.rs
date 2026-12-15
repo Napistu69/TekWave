@@ -262,6 +262,8 @@ impl Doc {
         let mut after = self.project.clone();
         let mut new_audio = Vec::new();
         let mut notes = Vec::new();
+        // (track, original end of the clip, frames removed) for rippling later clips up.
+        let mut ripples: Vec<(String, u64, u64)> = Vec::new();
         for cid in clips {
             let c = after.clip(cid).ok_or("One of the selected clips is gone.")?.clone();
             let src = self.audio.get(&c.asset).ok_or("That clip's audio is not loaded.")?;
@@ -321,11 +323,14 @@ impl Doc {
                     tekwave_dsp::ops::invert(&mut part);
                     "inverted".to_string()
                 }
-                ClipFx::TruncateSilence { threshold_db, min_ms, keep_ms } => {
+                ClipFx::TruncateSilence { threshold_db, min_ms, keep_ms, ripple } => {
                     let removed = tekwave_dsp::ops::truncate_silence(&mut part, *threshold_db, *min_ms, *keep_ms);
                     if removed == 0 {
                         notes.push(format!("{} has no pause long enough to shorten", c.name));
                         continue;
+                    }
+                    if *ripple {
+                        ripples.push((c.track.clone(), c.pos + c.len, removed as u64));
                     }
                     notes.push(format!("{} is {:.1} s shorter", c.name, removed as f64 / part.rate as f64));
                     "pauses shortened".to_string()
@@ -351,6 +356,15 @@ impl Doc {
         if new_audio.is_empty() {
             return Err(if notes.is_empty() { "Nothing to change.".into() } else { notes.join("; ") });
         }
+        // Ripple: clips that started at or after a shortened clip's old end, on the same track,
+        // move up by what was cut, so no gap is left. Latest first, so earlier ends stay valid.
+        ripples.sort_by_key(|r| std::cmp::Reverse(r.1));
+        for (track, end, removed) in ripples {
+            let later: Vec<String> = after.clips.iter().filter(|k| k.track == track && k.pos >= end).map(|k| k.id.clone()).collect();
+            if !later.is_empty() {
+                Edit::MoveClips { clips: later, delta: -(removed as i64), track_offset: 0 }.apply(&mut after).map_err(|e| e.to_string())?;
+            }
+        }
         for (id, a) in new_audio {
             self.insert_audio(&id, a);
         }
@@ -373,9 +387,14 @@ pub enum ClipFx {
     RemoveDc,
     Invert,
     /// Shorten pauses quieter than threshold_db and longer than min_ms down to keep_ms.
-    TruncateSilence { threshold_db: f32, min_ms: f32, keep_ms: f32 },
+    /// With ripple (the default), later clips on the same track move up to close the gap.
+    TruncateSilence { threshold_db: f32, min_ms: f32, keep_ms: f32, #[serde(default = "yes")] ripple: bool },
     /// Speech noise reduction (RNNoise); mix 0 to 1.
     Denoise { mix: f32 },
+}
+
+fn yes() -> bool {
+    true
 }
 
 impl ClipFx {

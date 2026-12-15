@@ -76,7 +76,8 @@ fn window_json_shapes_deserialize() {
         (json!({"kind": "remove_dc"}), ClipFx::RemoveDc),
         (json!({"kind": "invert"}), ClipFx::Invert),
         (json!({"kind": "denoise", "mix": 0.5}), ClipFx::Denoise { mix: 0.5 }),
-        (json!({"kind": "truncate_silence", "threshold_db": -50.0, "min_ms": 500.0, "keep_ms": 200.0}), ClipFx::TruncateSilence { threshold_db: -50.0, min_ms: 500.0, keep_ms: 200.0 }),
+        (json!({"kind": "truncate_silence", "threshold_db": -50.0, "min_ms": 500.0, "keep_ms": 200.0}), ClipFx::TruncateSilence { threshold_db: -50.0, min_ms: 500.0, keep_ms: 200.0, ripple: true }),
+        (json!({"kind": "truncate_silence", "threshold_db": -50.0, "min_ms": 500.0, "keep_ms": 200.0, "ripple": false}), ClipFx::TruncateSilence { threshold_db: -50.0, min_ms: 500.0, keep_ms: 200.0, ripple: false }),
     ] {
         assert_eq!(serde_json::from_value::<ClipFx>(j).unwrap(), want);
     }
@@ -358,5 +359,44 @@ fn built_linked_crate_list_matches_cargo_tree() {
     }
     for bad in tekwave_cli::diagnose::FORBIDDEN_CRATES {
         assert!(!built.contains(&bad), "{bad} in built linked-crates.txt");
+    }
+}
+
+/// Shorten pauses with ripple: the clip gets shorter and later clips on the same track move up
+/// by exactly what was cut; other tracks and earlier clips stay; undo puts everything back.
+#[test]
+fn shorten_pauses_ripples_later_clips_on_the_same_track() {
+    use tekwave_core::audio::AudioBuffer;
+    for ripple in [true, false] {
+        let d = tempfile::tempdir().unwrap();
+        let st = state(d.path());
+        st.new_project(None, Some(48000)).unwrap();
+        let tone = |n: usize| -> Vec<f32> { (0..n).flat_map(|i| { let v = 0.5 * ((i as f32) * 0.07 + 1.0).sin(); [v, v] }).collect() };
+        let mut talk = tone(24000);
+        talk.extend(vec![0.0; 2 * 48000]); // a 1.0 s pause
+        talk.extend(tone(24000));
+        let a = d.path().join("talk.wav");
+        tekwave_io::export(&AudioBuffer::new(48000, 2, talk), &a, ExportFormat::Wav16, None).unwrap();
+        let b = d.path().join("b.wav");
+        tekwave_io::export(&AudioBuffer::new(48000, 2, tone(24000)), &b, ExportFormat::Wav16, None).unwrap();
+        let first = st.import_audio(std::slice::from_ref(&a), None, 0).unwrap();
+        let track = first.view.project.clips[0].track.clone();
+        let c1 = first.clips[0].clone();
+        let c2 = st.import_audio(std::slice::from_ref(&b), Some(&track), 96000 + 4800).unwrap().clips[0].clone();
+        let other = st.import_audio(std::slice::from_ref(&b), None, 96000 + 4800).unwrap();
+        let c3 = other.clips[0].clone();
+        let before = other.view.project.clone();
+        assert_ne!(before.clip(&c3).unwrap().track, track, "c3 is on another track");
+        let r = st.apply_clip_dsp(std::slice::from_ref(&c1), &ClipFx::TruncateSilence { threshold_db: -50.0, min_ms: 500.0, keep_ms: 200.0, ripple }).unwrap();
+        let p = r.view.project;
+        let cut = 48000 - 9600;
+        assert_eq!(p.clip(&c1).unwrap().len, 96000 - cut, "the clip is shorter");
+        assert_eq!(p.clip(&c1).unwrap().pos, 0);
+        let want_c2 = if ripple { 96000 + 4800 - cut } else { 96000 + 4800 };
+        assert_eq!(p.clip(&c2).unwrap().pos, want_c2, "later clip on the track (ripple {ripple})");
+        assert_eq!(p.clip(&c3).unwrap().pos, 96000 + 4800, "other tracks never move");
+        let back = st.undo().unwrap().project;
+        assert_eq!(back.clip(&c2).unwrap().pos, before.clip(&c2).unwrap().pos);
+        assert_eq!(back.clip(&c1).unwrap().len, 96000);
     }
 }
