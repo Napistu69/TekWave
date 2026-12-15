@@ -145,6 +145,7 @@ export function SettingsModal({ initial, onSave, onPreview, onClose }: { initial
         <div className="form-row">
           <label>New project sample rate<select value={s.defaultSampleRate} onChange={(e) => up({ defaultSampleRate: Number(e.target.value) })}>{SAMPLE_RATES.map((r) => <option key={r} value={r}>{r.toLocaleString()} Hz</option>)}</select></label>
           <label className="check"><input type="checkbox" checked={s.rippleDefault} onChange={(e) => up({ rippleDefault: e.target.checked })} />Delete closes the gap (ripple)</label>
+          <label className="check"><input type="checkbox" checked={s.closeGaps} onChange={(e) => up({ closeGaps: e.target.checked })} />Shorten pauses and speed changes move later clips (close the gap)</label>
           <label className="check"><input type="checkbox" checked={s.snap} onChange={(e) => up({ snap: e.target.checked })} />Snap on</label>
         </div>
       </div>

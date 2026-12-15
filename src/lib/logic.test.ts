@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import libRs from "../../src-tauri/src/lib.rs?raw";
 import { COMMANDS } from "./api";
-import { dbText, fileName, liveLufsText, meterFill, timecode, toDb } from "./format";
+import { dbText, fileName, grFill, grText, liveLufsText, meterFill, timecode, toDb } from "./format";
 import { SHORTCUTS, shortcutFor } from "./shortcuts";
 import { DEFAULT_SETTINGS, THEMES, normalizeSettings, resolveTheme, themeKey } from "./theme";
 import { RULER_H, fitZoom, frameToX, hitTest, samplesPerColumn, snap, tilesFor, xToFrame, zoomAround, type View } from "./timeline";
@@ -148,5 +148,21 @@ describe("live loudness readout", () => {
     expect(liveLufsText(-18.24, null)).toBe("M -18.2  S -- LUFS");
     expect(liveLufsText(-18.24, -19.96)).toBe("M -18.2  S -20.0 LUFS");
     expect(liveLufsText(Number.NaN, undefined)).toBe("M --  S -- LUFS");
+  });
+});
+
+describe("gain-reduction meter and close-the-gap setting", () => {
+  it("fills 0..24 dB and reads as a cut", () => {
+    expect(grFill(0)).toBe(0);
+    expect(grFill(6)).toBe(0.25);
+    expect(grFill(48)).toBe(1);
+    expect(grFill(Number.NaN)).toBe(0);
+    expect(grText(0.01)).toBe("0 dB");
+    expect(grText(3.24)).toBe("-3.2 dB");
+  });
+  it("close the gap is on by default and a saved off stays off", () => {
+    expect(DEFAULT_SETTINGS.closeGaps).toBe(true);
+    expect(normalizeSettings({}).closeGaps).toBe(true);
+    expect(normalizeSettings({ closeGaps: false }).closeGaps).toBe(false);
   });
 });

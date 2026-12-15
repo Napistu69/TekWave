@@ -37,6 +37,16 @@ export function liveLufsText(m: number | null | undefined, s: number | null | un
   return "M " + f(m) + "  S " + f(s) + " LUFS";
 }
 
+/** Gain-reduction meter: how much of the 0..24 dB scale to fill (from the right). */
+export function grFill(db: number): number {
+  return Number.isFinite(db) ? Math.min(1, Math.max(0, db / 24)) : 0;
+}
+
+/** Gain-reduction readout, e.g. "-3.2 dB"; "0 dB" when nothing is turned down. */
+export function grText(db: number): string {
+  return !Number.isFinite(db) || db < 0.05 ? "0 dB" : "-" + db.toFixed(1) + " dB";
+}
+
 /** Meter fill 0..1 over a -60..0 dB scale. */
 export function meterFill(peak: number): number {
   const db = toDb(peak);

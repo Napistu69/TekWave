@@ -236,3 +236,22 @@ fn live_lufs_meter_follows_the_mix() {
     let m = sh.take_meters();
     assert!(m.lufs_momentary.is_none() && m.lufs_short.is_none(), "stopped: no reading");
 }
+
+/// While playing, the engine reports gain reduction for a track whose limiter is driven 12 dB
+/// into its ceiling (graph_with_fx) and for the master; the readings clear after each read.
+#[test]
+fn gain_reduction_meters_while_playing() {
+    let (mut c, sh, mut tx) = core(48000, 48000);
+    tx.push(Box::new(common::graph_with_fx(48000))).unwrap();
+    sh.playing.store(true, Ordering::Relaxed);
+    let mut out = vec![0.0f32; 1024 * 2];
+    for _ in 0..8 {
+        c.fill(&mut out, 2);
+    }
+    let m = sh.take_meters();
+    assert!(m.gr_tracks[0] > 6.0, "track 1's limiter is working hard: {}", m.gr_tracks[0]);
+    assert!(m.gr_master > 0.5, "master dynamics working: {}", m.gr_master);
+    assert!(m.gr_tracks[2..].iter().all(|&v| v == 0.0), "no such tracks");
+    let again = sh.take_meters();
+    assert_eq!(again.gr_master, 0.0, "readings clear when read");
+}

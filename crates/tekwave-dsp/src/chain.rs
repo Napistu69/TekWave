@@ -140,6 +140,22 @@ impl Chain {
             }
         }
     }
+    /// Gain reduction (dB, 0 or more) the gates, compressors and limiters applied since the last
+    /// call: the deepest one, read from their min_gain, which is then reset. No allocation.
+    pub fn take_reduction_db(&mut self) -> f32 {
+        let mut g = 1.0f64;
+        for s in self.slots.iter_mut() {
+            let m = match &mut s.proc {
+                Proc::Limiter(l) => &mut l.min_gain,
+                Proc::Gate(x) => &mut x.min_gain,
+                Proc::Compressor(c) => &mut c.min_gain,
+                Proc::Eq(_) => continue,
+            };
+            g = g.min(*m);
+            *m = 1.0;
+        }
+        if g >= 1.0 { 0.0 } else { (-20.0 * g.max(1e-6).log10()) as f32 }
+    }
     /// Every compressor in the chain (for wiring sidechain keys).
     pub fn compressors_mut(&mut self) -> impl Iterator<Item = &mut CompressorProc> {
         self.slots.iter_mut().filter_map(|s| match &mut s.proc {

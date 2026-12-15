@@ -38,6 +38,7 @@ export const DEFAULT_SETTINGS: Settings = {
   fontSize: 14,
   defaultSampleRate: 48000,
   rippleDefault: false,
+  closeGaps: true,
   snap: true,
   ffmpegPath: "",
   updateCheck: false,
@@ -67,6 +68,7 @@ export function normalizeSettings(s: Partial<Settings> | null | undefined): Sett
   merged.rememberRecent = merged.rememberRecent !== false;
   merged.updateCheck = merged.updateCheck === true;
   merged.rippleDefault = merged.rippleDefault === true;
+  merged.closeGaps = merged.closeGaps !== false;
   merged.snap = merged.snap !== false;
   merged.ffmpegPath = typeof merged.ffmpegPath === "string" ? merged.ffmpegPath.trim() : "";
   if (!FONT_FAMILIES.includes(merged.fontFamily)) merged.fontFamily = DEFAULT_SETTINGS.fontFamily;

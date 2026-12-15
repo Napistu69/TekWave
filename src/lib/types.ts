@@ -88,13 +88,15 @@ export interface Meter { peak: [number, number]; rms: [number, number]; clipped:
 export interface TransportState {
   position: number; rate: number; length: number; playing: boolean; recording: boolean; recordedFrames: number;
   loopOn: boolean; loopStart: number; loopEnd: number; master: Meter; input: Meter; output: OutputInfo | null;
+  gainReduction: GainReduction[];
 }
+export interface GainReduction { target: string; db: number }
 export interface DiagnoseSummary { ok: boolean; passed: number; total: number; text: string }
 
 export type ThemeName = "ember" | "jungle" | "custom";
 export interface CustomColors { text: string | null; accent: string | null; background: string | null; button: string | null }
 export interface Settings {
   theme: ThemeName; custom: CustomColors; fontFamily: string; fontSize: number; defaultSampleRate: number;
-  rippleDefault: boolean; snap: boolean; ffmpegPath: string; updateCheck: boolean; inputDevice: string; outputDevice: string;
+  rippleDefault: boolean; closeGaps: boolean; snap: boolean; ffmpegPath: string; updateCheck: boolean; inputDevice: string; outputDevice: string;
   rememberRecent: boolean; recent: string[];
 }

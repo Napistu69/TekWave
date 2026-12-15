@@ -16,7 +16,7 @@ import type { ClipFx, DeviceList, Edit, FfmpegStatus, ProjectView, Settings, Tra
 
 const IDLE: TransportState = {
   position: 0, rate: 48000, length: 0, playing: false, recording: false, recordedFrames: 0, loopOn: false, loopStart: 0, loopEnd: 0,
-  master: { peak: [0, 0], rms: [0, 0], clipped: false, lufsMomentary: null, lufsShort: null }, input: { peak: [0, 0], rms: [0, 0], clipped: false, lufsMomentary: null, lufsShort: null }, output: null,
+  master: { peak: [0, 0], rms: [0, 0], clipped: false, lufsMomentary: null, lufsShort: null }, input: { peak: [0, 0], rms: [0, 0], clipped: false, lufsMomentary: null, lufsShort: null }, output: null, gainReduction: [],
 };
 
 export default function App() {
@@ -251,7 +251,7 @@ export default function App() {
               <Timeline view={view} selection={selection} onSelect={setSelection} selTrack={selTrack} onSelectTrack={setSelTrack} playhead={tp.position} loop={loop}
                 zoom={zoom} onZoom={setZoom} snapOn={settings.snap} trackH={trackH} onEdit={onEdit} onSeek={a.seek} onLoop={a.setLoopRange} onError={(m) => toast(m, "error")} />
             </div>
-            <EffectsPanel p={view.project} selection={selection} selTrack={selTrack} ripple={settings.rippleDefault} presets={presets} onEdit={editSafe} onFx={onFx} />
+            <EffectsPanel p={view.project} selection={selection} selTrack={selTrack} ripple={settings.rippleDefault} presets={presets} gr={tp.gainReduction} playing={tp.playing} closeGap={settings.closeGaps} onCloseGap={(v) => void a.saveSettings({ ...settings, closeGaps: v })} onEdit={editSafe} onFx={onFx} />
           </div>
           <div className="statusbar glass">
             <span className="sb-item">{view.project.tracks.length} tracks · {view.project.clips.length} clips</span>

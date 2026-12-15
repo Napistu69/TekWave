@@ -144,6 +144,10 @@ impl PlaybackCore {
                 self.loud = LiveLoudness::new(self.graph.rate);
             }
             self.loud.process(&self.render[filled * 2..(filled + take) * 2]);
+            for (t, a) in self.graph.tracks.iter_mut().zip(&sh.gr_tracks) {
+                raise(a, t.chain.take_reduction_db());
+            }
+            raise(&sh.gr_master, self.graph.master_chain.take_reduction_db());
             raise(&sh.out_peak[0], m.peak[0]);
             raise(&sh.out_peak[1], m.peak[1]);
             if m.clipped > 0 {

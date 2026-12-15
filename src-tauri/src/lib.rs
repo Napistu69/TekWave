@@ -164,6 +164,16 @@ pub struct Meter {
     pub lufs_short: Option<f32>,
 }
 
+/// How far one track's (or the master's) gates, compressors and limiters turned it down.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct GainReduction {
+    /// Track id, or "master".
+    pub target: String,
+    /// dB of reduction since the last reading (0 = none).
+    pub db: f32,
+}
+
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct TransportState {
@@ -179,6 +189,8 @@ pub struct TransportState {
     pub master: Meter,
     pub input: Meter,
     pub output: Option<OutputInfo>,
+    /// Gain-reduction meters: one per track with a reading (graph order = project order), and the master.
+    pub gain_reduction: Vec<GainReduction>,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -188,6 +200,14 @@ pub struct DiagnoseSummary {
     pub passed: usize,
     pub total: usize,
     pub text: String,
+}
+
+/// Pair the engine's per-track readings (project track order) with track ids. Tracks past the
+/// meter limit get no reading; the master is always last.
+pub fn gain_reductions(ids: &[String], m: &tekwave_engine::Meters) -> Vec<GainReduction> {
+    let mut v: Vec<GainReduction> = ids.iter().zip(m.gr_tracks.iter()).map(|(id, &db)| GainReduction { target: id.clone(), db }).collect();
+    v.push(GainReduction { target: "master".into(), db: m.gr_master });
+    v
 }
 
 /// Everything the window talks to. Lock order is always doc, then engine.
@@ -517,9 +537,9 @@ impl AppState {
     }
 
     pub fn transport(&self) -> CmdResult<TransportState> {
-        let (rate, length) = {
+        let (rate, length, ids) = {
             let d = lock(&self.doc)?;
-            (d.project.sample_rate, d.project.length())
+            (d.project.sample_rate, d.project.length(), d.project.tracks.iter().map(|t| t.id.clone()).collect::<Vec<_>>())
         };
         let e = lock(&self.engine)?;
         let m = e.meters();
@@ -537,6 +557,7 @@ impl AppState {
             master: Meter { peak: m.out_peak, rms: m.out_rms, clipped: m.out_clipped, lufs_momentary: m.lufs_momentary, lufs_short: m.lufs_short },
             input: Meter { peak: m.in_peak, rms: [0.0; 2], clipped: m.in_clipped, lufs_momentary: None, lufs_short: None },
             output: e.output_info().cloned(),
+            gain_reduction: gain_reductions(&ids, &m),
         })
     }
 

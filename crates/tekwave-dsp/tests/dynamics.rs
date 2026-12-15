@@ -259,3 +259,29 @@ fn mixer_routes_another_tracks_sound_to_the_sidechain() {
     let (_, problems) = MixGraph::build(&p2, &assets);
     assert!(problems.iter().any(|s| s.contains("sidechain")), "{problems:?}");
 }
+
+/// The chain's gain-reduction reading is the deepest of its dynamics processors, in dB, and
+/// starts again from zero after each read.
+#[test]
+fn chain_reports_and_resets_gain_reduction() {
+    use tekwave_core::fx::{Builtin, Insert};
+    use tekwave_dsp::chain::Chain;
+    let c = Compressor { threshold_db: -30.0, ratio: 4.0, knee_db: 0.0, attack_ms: 1.0, release_ms: 20.0, ..Compressor::default() };
+    let fx = Builtin::Compressor(c);
+    let ins = Insert::new("c1".into(), &fx);
+    let (mut chain, skipped) = Chain::build(&[ins], RATE);
+    assert!(skipped.is_empty());
+    let mut x = constant(-10.0, RATE as usize);
+    chain.process(&mut x);
+    let gr = chain.take_reduction_db();
+    assert!((gr - 15.0).abs() < 0.05, "20 dB over at 4:1 = 15 dB: {gr}");
+    assert_eq!(chain.take_reduction_db(), 0.0, "reset after reading");
+    // A quiet second: the reading covers the release at its start, then the next second is clean.
+    let mut quiet = constant(-50.0, RATE as usize);
+    chain.process(&mut quiet);
+    assert!(chain.take_reduction_db() > 10.0, "the release is part of that reading");
+    let mut quiet = constant(-50.0, RATE as usize);
+    chain.process(&mut quiet);
+    assert!(chain.take_reduction_db() < 0.01, "released below threshold");
+    assert_eq!(Chain::default().take_reduction_db(), 0.0);
+}

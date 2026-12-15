@@ -1,5 +1,6 @@
 import { ChevronUp, ChevronDown, Trash2, Plus, Power } from "lucide-react";
 import { CommitSlider } from "./CommitSlider";
+import { GrMeter } from "./GrMeter";
 import { dbText } from "../lib/format";
 import type { BandType, Compressor, Edit, EqBand, Gate, GraphicEq, Insert, Limiter, ParamEq, Track } from "../lib/types";
 
@@ -26,12 +27,14 @@ const toHz = (p: number) => Math.round(10 * Math.pow(2200, p / 1000));
 const newBand = (): EqBand => ({ type: "peaking", enabled: true, freq: 1000, gain_db: 0, q: 0.707, slope: 1, order: 2, ref_hz: 1000 });
 
 /** The effects chain of one track (or the master): add, switch off, bypass, reorder, remove, adjust. */
-export function InsertChain({ target, inserts, master, presets, tracks = [], onEdit }: {
-  target: string; inserts: Insert[]; master: boolean; presets: EqPreset[]; tracks?: Track[]; onEdit(e: Edit): void;
+export function InsertChain({ target, inserts, master, presets, tracks = [], gr, onEdit }: {
+  target: string; inserts: Insert[]; master: boolean; presets: EqPreset[]; tracks?: Track[]; gr?: { db: number; live: boolean }; onEdit(e: Edit): void;
 }) {
   const add = (kind: string) => onEdit({ op: "add_insert", target, kind });
+  const dynamics = inserts.some((i) => i.enabled && [GATE, COMPRESSOR, LIMITER].includes(i.kind));
   return (
     <div className="chain">
+      {dynamics && gr ? <GrMeter db={gr.db} live={gr.live} /> : null}
       {inserts.length === 0 ? <p className="hint">No effects yet. Add one below.</p> : null}
       {inserts.map((ins, i) => (
         <div key={ins.id} className={"insert" + (ins.enabled ? "" : " off")}>

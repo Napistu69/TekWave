@@ -60,6 +60,31 @@ fn settings_default_offline_and_round_trip() {
     assert_eq!(saved.font_size, 24);
     assert_eq!(saved.custom.accent.as_deref(), Some("#00ff7f"));
     assert_eq!(Settings::load(&d.path().join("settings.json")), saved);
+    // Close the gap: on by default, an old settings file without it reads as on, off is kept.
+    assert!(s.close_gaps);
+    let old = d.path().join("old.json");
+    std::fs::write(&old, r#"{"theme":"jungle","rippleDefault":true}"#).unwrap();
+    assert!(Settings::load(&old).close_gaps);
+    let off = st.save_settings(Settings { close_gaps: false, ..saved }).unwrap();
+    assert!(!off.close_gaps);
+    assert!(!Settings::load(&d.path().join("settings.json")).close_gaps);
+}
+
+#[test]
+fn gain_reduction_readings_pair_with_track_ids_and_end_with_the_master() {
+    let mut m = tekwave_engine::Meters::default();
+    m.gr_tracks[0] = 3.5;
+    m.gr_tracks[1] = 0.0;
+    m.gr_master = 1.25;
+    let ids = vec!["t1".to_string(), "t2".to_string()];
+    let v = crate::gain_reductions(&ids, &m);
+    assert_eq!(v, vec![
+        crate::GainReduction { target: "t1".into(), db: 3.5 },
+        crate::GainReduction { target: "t2".into(), db: 0.0 },
+        crate::GainReduction { target: "master".into(), db: 1.25 },
+    ]);
+    let many: Vec<String> = (0..40).map(|i| format!("t{i}")).collect();
+    assert_eq!(crate::gain_reductions(&many, &m).len(), tekwave_engine::shared::MAX_GR_TRACKS + 1, "tracks past the limit get no meter");
 }
 
 #[test]

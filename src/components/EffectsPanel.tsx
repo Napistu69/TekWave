@@ -3,7 +3,7 @@ import { SlidersHorizontal, Wand2, ArrowLeftRight, VolumeX, TrendingUp, Trending
 import { CommitSlider } from "./CommitSlider";
 import { dbText, seconds } from "../lib/format";
 import { InsertChain, type EqPreset } from "./InsertChain";
-import type { ClipFx, Edit, Eq3, Project } from "../lib/types";
+import type { ClipFx, Edit, Eq3, GainReduction, Project } from "../lib/types";
 
 export const DEFAULT_EQ: Eq3 = { low_freq: 120, low_gain_db: 0, mid_freq: 1000, mid_gain_db: 0, mid_q: 0.9, high_freq: 8000, high_gain_db: 0 };
 export const NORMALIZE_PRESETS: { label: string; hint: string; fx: ClipFx }[] = [
@@ -15,10 +15,12 @@ export const NORMALIZE_PRESETS: { label: string; hint: string; fx: ClipFx }[] = 
 ];
 
 /** Effects and master: the selected track's effects chain, the master chain and gain, clip tools. */
-export function EffectsPanel({ p, selection, selTrack, ripple, presets, onEdit, onFx }: {
-  p: Project; selection: string[]; selTrack: string | null; ripple: boolean; presets: EqPreset[]; onEdit(e: Edit): void; onFx(fx: ClipFx, label: string): void;
+export function EffectsPanel({ p, selection, selTrack, ripple, presets, gr = [], playing = false, closeGap = true, onCloseGap = () => {}, onEdit, onFx }: {
+  p: Project; selection: string[]; selTrack: string | null; ripple: boolean; presets: EqPreset[]; gr?: GainReduction[]; playing?: boolean;
+  /** The saved "Close the gap" choice (Settings), and how to change it. */
+  closeGap?: boolean; onCloseGap?(v: boolean): void; onEdit(e: Edit): void; onFx(fx: ClipFx, label: string): void;
 }) {
-  const [closeGap, setCloseGap] = useState(true);
+  const grOf = (target: string) => ({ db: gr.find((g) => g.target === target)?.db ?? 0, live: playing });
   const track = p.tracks.find((t) => t.id === selTrack) ?? null;
   const clips = p.clips.filter((c) => selection.includes(c.id));
   const first = clips[0];
@@ -32,12 +34,12 @@ export function EffectsPanel({ p, selection, selTrack, ripple, presets, onEdit, 
     <aside className="fx-panel glass">
       <section>
         <h3><SlidersHorizontal className="icon" />Effects: {track ? track.name : "pick a track"}</h3>
-        {track ? <InsertChain target={track.id} inserts={track.inserts ?? []} master={false} presets={presets} tracks={p.tracks} onEdit={onEdit} /> : <p className="hint">Click a track to shape its sound.</p>}
+        {track ? <InsertChain target={track.id} inserts={track.inserts ?? []} master={false} presets={presets} tracks={p.tracks} gr={grOf(track.id)} onEdit={onEdit} /> : <p className="hint">Click a track to shape its sound.</p>}
       </section>
       <section>
         <h3><SlidersHorizontal className="icon" />Master</h3>
         <CommitSlider label="Gain" min={-24} max={12} step={0.5} value={p.master.gain_db} format={(x) => dbText(x)} resetTo={0} onCommit={(x) => onEdit({ op: "set_master_gain", gain_db: x })} />
-        <InsertChain target="master" inserts={p.master.inserts ?? []} master presets={presets} tracks={p.tracks} onEdit={onEdit} />
+        <InsertChain target="master" inserts={p.master.inserts ?? []} master presets={presets} tracks={p.tracks} gr={grOf("master")} onEdit={onEdit} />
       </section>
       <section>
         <h3><Wand2 className="icon" />Clip{clips.length > 1 ? "s (" + clips.length + ")" : ""}</h3>
@@ -52,7 +54,7 @@ export function EffectsPanel({ p, selection, selTrack, ripple, presets, onEdit, 
               <button className="btn ghost small" title="Make the clip silent (makes a new audio file)" onClick={() => onFx({ kind: "silence" }, "Silenced")}><VolumeX className="icon" />Silence</button>
               <button className="btn ghost small" title="Reduce steady background noise behind speech (RNNoise; makes a new audio file)" onClick={() => onFx({ kind: "denoise", mix: 1 }, "Noise reduced")}>Reduce noise</button>
               <button className="btn ghost small" title={"Shorten pauses longer than half a second (quieter than -50 dB) to 0.2 s" + (closeGap ? "; later clips on the track move up" : "; later clips stay put")} onClick={() => onFx({ kind: "truncate_silence", threshold_db: -50, min_ms: 500, keep_ms: 200, ripple: closeGap }, "Pauses shortened")}>Shorten pauses</button>
-              <label className="check small" title="Move later clips on the same track up so no gap is left"><input type="checkbox" checked={closeGap} onChange={(e) => setCloseGap(e.target.checked)} />Close the gap</label>
+              <label className="check small" title="Move later clips on the same track up so no gap is left"><input type="checkbox" checked={closeGap} onChange={(e) => onCloseGap(e.target.checked)} />Close the gap</label>
               <button className="btn ghost small" title="Centre the waveform on zero (removes DC offset)" onClick={() => onFx({ kind: "remove_dc" }, "DC removed")}>Remove DC</button>
               <button className="btn ghost small" title="Flip the waveform upside down (polarity)" onClick={() => onFx({ kind: "invert" }, "Inverted")}>Invert</button>
               <button className="btn ghost small" title="Copy the clip right after itself (Ctrl+D)" onClick={() => onEdit({ op: "duplicate_clips", clips: clips.map((c) => c.id) })}><Copy className="icon" />Duplicate</button>

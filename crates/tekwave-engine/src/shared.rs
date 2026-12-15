@@ -1,6 +1,9 @@
 //! State shared between the window (control side) and the audio callbacks, all atomics.
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
+/// Tracks that get a gain-reduction meter (std's Default covers arrays up to 32).
+pub const MAX_GR_TRACKS: usize = 32;
+
 #[derive(Default, Debug)]
 pub struct Shared {
     pub playing: AtomicBool,
@@ -22,6 +25,10 @@ pub struct Shared {
     /// Momentary and short-term LUFS (f32 bits; NaN = no reading yet).
     pub lufs_m: AtomicU32,
     pub lufs_s: AtomicU32,
+    /// Deepest gain reduction (dB, f32 bits) of each track's effects (graph order, first
+    /// MAX_GR_TRACKS tracks) and of the master's, since the window last read them.
+    pub gr_tracks: [AtomicU32; MAX_GR_TRACKS],
+    pub gr_master: AtomicU32,
     pub in_peak: [AtomicU32; 2],
     pub in_clips: AtomicU32,
     /// Recorded frames so far, and frames lost because the disk could not keep up.
@@ -53,6 +60,9 @@ pub struct Meters {
     /// Momentary (400 ms) and short-term (3 s) loudness of the playing mix, LUFS.
     pub lufs_momentary: Option<f32>,
     pub lufs_short: Option<f32>,
+    /// Gain reduction in dB per track (graph order) and on the master.
+    pub gr_tracks: [f32; MAX_GR_TRACKS],
+    pub gr_master: f32,
     pub in_peak: [f32; 2],
     pub in_clipped: bool,
 }
@@ -74,6 +84,8 @@ impl Shared {
             out_clipped: self.out_clips.swap(0, Ordering::Relaxed) > 0,
             lufs_momentary: Some(load_f32(&self.lufs_m)).filter(|v| v.is_finite()),
             lufs_short: Some(load_f32(&self.lufs_s)).filter(|v| v.is_finite()),
+            gr_tracks: std::array::from_fn(|i| take(&self.gr_tracks[i])),
+            gr_master: take(&self.gr_master),
             in_peak: [take(&self.in_peak[0]), take(&self.in_peak[1])],
             in_clipped: self.in_clips.swap(0, Ordering::Relaxed) > 0,
         }

@@ -26,6 +26,9 @@ pub struct Settings {
     pub font_size: u32,
     pub default_sample_rate: u32,
     pub ripple_default: bool,
+    /// Shorten pauses and speed changes move later clips on the track with the clip's new end
+    /// (the "Close the gap" box). On by default.
+    pub close_gaps: bool,
     pub snap: bool,
     /// Full path to ffmpeg(.exe); empty = look next to TekWave and on PATH.
     pub ffmpeg_path: String,
@@ -47,6 +50,7 @@ impl Default for Settings {
             font_size: 14,
             default_sample_rate: 48000,
             ripple_default: false,
+            close_gaps: true,
             snap: true,
             ffmpeg_path: String::new(),
             update_check: false,
