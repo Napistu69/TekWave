@@ -22,8 +22,5 @@ tekwave-dsp = { path = "../tekwave-dsp" }
 tekwave-io = { path = "../tekwave-io" }
 tekwave-engine = { path = "../tekwave-engine" }
 
-[build-dependencies]
-serde_json = "1.0.157"
-
 [dev-dependencies]
 tempfile = "3.27.0"

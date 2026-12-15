@@ -4262,7 +4262,6 @@ dependencies = [
 name = "tekwave-cli"
 version = "0.1.0"
 dependencies = [
- "serde_json",
  "tekwave-core",
  "tekwave-dsp",
  "tekwave-engine",
