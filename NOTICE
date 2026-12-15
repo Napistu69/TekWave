@@ -8,10 +8,12 @@ to docs/license-audit.txt; the parts shipped inside the app are listed in
 THIRD_PARTY_NOTICES.md. "cargo deny check licenses" (deny.toml) checks the
 Rust side again.
 
-Summary of the audit for 0.1.0
+Summary of the audit for 0.2.0
 ------------------------------
-- 529 Rust crates (414 shipped in the app) and 85 npm packages (6 bundled
-  into the app window).
+- 546 Rust crates (319 shipped in the app) and 85 npm packages (6 bundled
+  into the app window). The shipped count is lower than 0.1.0's 414 because
+  the audit now asks cargo exactly what is compiled into the app, instead of
+  also counting build-time-only parts.
 - No GPL, AGPL, LGPL or SSPL code linked in. No proprietary package. No
   unknown licence. Where a crate offers LGPL as one choice among MIT/Apache,
   TekWave uses the MIT/Apache choice.
