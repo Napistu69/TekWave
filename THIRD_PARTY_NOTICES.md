@@ -20,7 +20,7 @@ data under the permissive Unicode License v3 (https://www.unicode.org/license.tx
 | react-dom | 19.3.1 | MIT |
 | scheduler | 0.28.0 | MIT |
 
-## Rust (compiled into the app on Windows, macOS or Linux): 304 packages
+## Rust (compiled into the app on Windows, macOS or Linux): 309 packages
 
 | Package | Version | Licence |
 |---|---|---|
@@ -33,6 +33,8 @@ data under the permissive Unicode License v3 (https://www.unicode.org/license.tx
 | alsa | 0.11.0 | Apache-2.0/MIT |
 | alsa-sys | 0.4.0 | MIT |
 | anyhow | 1.0.105 | MIT OR Apache-2.0 |
+| anymap3 | 1.1.0 | BlueOak-1.0.0 OR MIT OR Apache-2.0 |
+| array-init | 2.1.0 | MIT OR Apache-2.0 |
 | arrayvec | 0.7.9 | MIT OR Apache-2.0 |
 | async-broadcast | 0.7.2 | MIT OR Apache-2.0 |
 | async-channel | 2.5.0 | Apache-2.0 OR MIT |
@@ -94,6 +96,7 @@ data under the permissive Unicode License v3 (https://www.unicode.org/license.tx
 | dlopen2 | 0.8.2 | MIT |
 | dpi | 0.1.2 | Apache-2.0 AND MIT |
 | dunce | 1.0.5 | CC0-1.0 OR MIT-0 OR Apache-2.0 |
+| easyfft | 0.4.2 | MIT OR Apache-2.0 |
 | ebur128 | 0.1.11 | MIT |
 | embed_plist | 1.2.2 | MIT OR Apache-2.0 |
 | endi | 1.1.1 | MIT |
@@ -127,6 +130,7 @@ data under the permissive Unicode License v3 (https://www.unicode.org/license.tx
 | gdkx11 | 0.19.0 | MIT |
 | gdkx11-sys | 0.19.0 | MIT |
 | generic-array | 0.14.7 | MIT |
+| generic_singleton | 0.5.3 | MIT OR Apache-2.0 |
 | getrandom | 0.3.4 | MIT OR Apache-2.0 |
 | getrandom | 0.4.4 | MIT OR Apache-2.0 |
 | gio | 0.22.11 | MIT |
@@ -181,6 +185,7 @@ data under the permissive Unicode License v3 (https://www.unicode.org/license.tx
 | nanomp3 | 0.2.0 | MIT OR Apache-2.0 |
 | nanomp3-core | 0.2.0 | MIT OR Apache-2.0 |
 | nix | 0.32.0 | MIT |
+| nnnoiseless | 0.5.2 | BSD-3-Clause |
 | num-complex | 0.4.6 | MIT OR Apache-2.0 |
 | num-conv | 0.2.2 | MIT OR Apache-2.0 |
 | num-integer | 0.1.47 | MIT OR Apache-2.0 |
