@@ -1,4 +1,6 @@
-//! project.json v1: the whole edit as plain, human-readable JSON.
+//! project.json v2: the whole edit as plain, human-readable JSON.
+//! v2 adds an insert chain (track.inserts, master.inserts) in place of v1's one-EQ-per-track
+//! `effects` list; v1 files are upgraded on load (migrate_v1) and nothing is lost.
 //!
 //! Every time and length is a whole number of samples at the project sample rate, so saving
 //! and loading never drifts. Audio lives next to it as ordinary WAV/FLAC files in audio/.
@@ -9,9 +11,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::error::{invalid, Result};
+use crate::fx::{BandType, Builtin, EqBand, Insert, ParamEq, MAX_INSERTS};
 
 pub const FORMAT: &str = "tekwave-project";
-pub const SCHEMA_VERSION: u32 = 1;
+pub const SCHEMA_VERSION: u32 = 2;
 pub const SAMPLE_RATES: [u32; 6] = [22050, 32000, 44100, 48000, 88200, 96000];
 pub const MASTER: &str = "master";
 
@@ -34,8 +37,6 @@ pub struct Project {
     pub clips: Vec<Clip>,
     #[serde(default)]
     pub fades: Vec<Fade>,
-    #[serde(default)]
-    pub effects: Vec<Effect>,
     #[serde(default)]
     pub markers: Vec<Marker>,
     #[serde(default)]
@@ -102,6 +103,9 @@ pub struct Track {
     pub color: String,
     #[serde(default)]
     pub view: TrackView,
+    /// Processors in playing order.
+    #[serde(default)]
+    pub inserts: Vec<Insert>,
     #[serde(flatten)]
     pub unknown: Map<String, Value>,
 }
@@ -162,7 +166,8 @@ pub enum EffectKind {
     Eq3,
 }
 
-/// The built-in 3-band EQ: low shelf, peaking mid, high shelf.
+/// v0.1's 3-band EQ (low shelf, peaking mid, high shelf). Still used by the destructive clip EQ;
+/// in projects it becomes a 3-band parametric EQ insert (see Eq3::to_param_eq).
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
 #[serde(default)]
 pub struct Eq3 {
@@ -200,6 +205,23 @@ impl Eq3 {
     }
 }
 
+impl Eq3 {
+    /// The same curve as a parametric EQ: identical biquads (shelves use slope 1, as v0.1 did).
+    pub fn to_param_eq(&self) -> ParamEq {
+        let p = self.clamped();
+        let b = |kind, freq: f32, gain: f32, q: f64| EqBand { kind, freq: freq as f64, gain_db: gain as f64, q, slope: 1.0, ..EqBand::default() };
+        ParamEq {
+            bands: vec![
+                b(BandType::LowShelf, p.low_freq, p.low_gain_db, 0.707),
+                b(BandType::Peaking, p.mid_freq, p.mid_gain_db, p.mid_q as f64),
+                b(BandType::HighShelf, p.high_freq, p.high_gain_db, 0.707),
+            ],
+            output_gain_db: 0.0,
+        }
+    }
+}
+
+/// A v0.1 project.json effect entry (only read while upgrading a v1 file).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Effect {
     pub id: String,
@@ -229,6 +251,10 @@ pub struct Marker {
 pub struct Master {
     #[serde(default)]
     pub gain_db: f32,
+    /// Processors in playing order, after the tracks are summed and master gain is applied
+    /// (so a limiter here is the last thing that touches the level).
+    #[serde(default)]
+    pub inserts: Vec<Insert>,
     #[serde(flatten)]
     pub unknown: Map<String, Value>,
 }
@@ -245,7 +271,6 @@ impl Project {
             tracks: Vec::new(),
             clips: Vec::new(),
             fades: Vec::new(),
-            effects: Vec::new(),
             markers: Vec::new(),
             master: Master::default(),
             next_id: 1,
@@ -254,7 +279,11 @@ impl Project {
     }
 
     pub fn from_json(text: &str) -> Result<Project> {
-        let p: Project = serde_json::from_str(text)?;
+        let mut v: Value = serde_json::from_str(text)?;
+        if v.get("version").and_then(Value::as_u64) == Some(1) {
+            migrate_v1(&mut v)?;
+        }
+        let p: Project = serde_json::from_value(v)?;
         p.validate()?;
         Ok(p)
     }
@@ -272,7 +301,7 @@ impl Project {
             let taken = self.tracks.iter().any(|t| t.id == id)
                 || self.clips.iter().any(|c| c.id == id)
                 || self.markers.iter().any(|m| m.id == id)
-                || self.effects.iter().any(|e| e.id == id)
+                || self.all_inserts().any(|i| i.id == id)
                 || self.assets.contains_key(&id);
             if !taken {
                 return id;
@@ -298,8 +327,16 @@ impl Project {
         self.fades.iter().find(|f| f.clip == clip && f.edge == edge && f.len > 0)
     }
 
-    pub fn effect_for(&self, target: &str) -> Option<&Effect> {
-        self.effects.iter().find(|e| e.target == target)
+    /// The insert chain of a track id or "master".
+    pub fn inserts(&self, target: &str) -> Option<&Vec<Insert>> {
+        if target == MASTER { Some(&self.master.inserts) } else { self.track(target).map(|t| &t.inserts) }
+    }
+    pub fn inserts_mut(&mut self, target: &str) -> Option<&mut Vec<Insert>> {
+        if target == MASTER { Some(&mut self.master.inserts) } else { self.tracks.iter_mut().find(|t| t.id == target).map(|t| &mut t.inserts) }
+    }
+    /// Every insert in the project (tracks first, then master).
+    pub fn all_inserts(&self) -> impl Iterator<Item = &Insert> {
+        self.tracks.iter().flat_map(|t| t.inserts.iter()).chain(self.master.inserts.iter())
     }
 
     /// The end of the last clip, in samples.
@@ -361,13 +398,69 @@ impl Project {
                 return invalid(format!("A fade belongs to a clip that does not exist ({}).", f.clip));
             }
         }
-        for e in &self.effects {
-            if e.target != MASTER && self.track(&e.target).is_none() {
-                return invalid(format!("An effect targets a track that does not exist ({}).", e.target));
+        let mut insert_ids = std::collections::HashSet::new();
+        for t in self.tracks.iter().map(|t| (&t.name, &t.inserts)).chain(std::iter::once((&"Master".to_string(), &self.master.inserts))) {
+            if t.1.len() > MAX_INSERTS {
+                return invalid(format!("{} has more than {MAX_INSERTS} effects.", t.0));
+            }
+            for i in t.1 {
+                if i.id.is_empty() || !insert_ids.insert(i.id.as_str()) {
+                    return invalid(format!("Two effects share the id {}.", i.id));
+                }
+                if i.kind.trim().is_empty() {
+                    return invalid(format!("Effect {} has no kind.", i.id));
+                }
+                if Builtin::parse(&i.kind, &i.params).is_err() {
+                    return invalid(format!("Effect {} ({}) has settings TekWave cannot read.", i.id, i.kind));
+                }
             }
         }
         Ok(())
     }
+}
+
+/// Upgrade a v1 project.json (as JSON) to v2 in place: each v1 effect (one 3-band EQ per track or
+/// master) becomes a parametric EQ insert with the same id, curve and on/off state. Entries that
+/// cannot be read are kept under "v1_effects_unread" so nothing is thrown away.
+pub fn migrate_v1(v: &mut Value) -> Result<()> {
+    let Some(obj) = v.as_object_mut() else { return invalid("project.json is not a JSON object.") };
+    let effects = match obj.remove("effects") {
+        Some(Value::Array(a)) => a,
+        Some(Value::Null) | None => Vec::new(),
+        Some(other) => vec![other],
+    };
+    let mut unread = Vec::new();
+    for e in effects {
+        let Ok(fx) = serde_json::from_value::<Effect>(e.clone()) else {
+            unread.push(e);
+            continue;
+        };
+        let b = Builtin::ParamEq(fx.params.to_param_eq());
+        let mut ins = Insert::new(fx.id.clone(), &b);
+        ins.enabled = fx.enabled;
+        let ins = serde_json::to_value(ins)?;
+        let target: Option<&mut Value> = if fx.target == MASTER {
+            let m = obj.entry("master").or_insert_with(|| Value::Object(Map::new()));
+            if !m.is_object() {
+                *m = Value::Object(Map::new());
+            }
+            Some(m)
+        } else {
+            obj.get_mut("tracks").and_then(Value::as_array_mut).and_then(|ts| ts.iter_mut().find(|t| t.get("id").and_then(Value::as_str) == Some(fx.target.as_str())))
+        };
+        match target.and_then(Value::as_object_mut) {
+            Some(t) => match t.entry("inserts").or_insert_with(|| Value::Array(Vec::new())) {
+                Value::Array(list) => list.push(ins),
+                _ => unread.push(e),
+            },
+            None => unread.push(e),
+        }
+    }
+    if !unread.is_empty() {
+        obj.insert("v1_effects_unread".into(), Value::Array(unread));
+    }
+    obj.insert("version".into(), Value::from(SCHEMA_VERSION));
+    Ok(())
 }
 
 /// A relative path that stays inside the project folder.

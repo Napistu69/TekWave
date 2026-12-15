@@ -1,0 +1,30 @@
+{
+  "format": "tekwave-eq-preset",
+  "version": 1,
+  "name": "FM de-emphasis 75 µs (Americas)",
+  "kind": "param_eq",
+  "origin": {
+    "type": "standard",
+    "standard": "FM broadcast, 75 µs",
+    "note": "First-order de-emphasis with a 75 µs time constant (2122 Hz corner), used in North America. For un-de-emphasised FM captures.",
+    "source": "https://www.electronics-notes.com/articles/audio-video/broadcast-audio/vhf-fm-pre-de-emphasis.php"
+  },
+  "license": "MIT",
+  "bands": [
+    {
+      "type": "time_constant",
+      "enabled": true,
+      "poles_us": [
+        75
+      ],
+      "zeros_us": [],
+      "ref_hz": 10
+    }
+  ],
+  "output_gain_db": 0,
+  "tags": [
+    "radio",
+    "restoration",
+    "standard"
+  ]
+}

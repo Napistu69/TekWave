@@ -106,7 +106,7 @@ pub fn wav_layout(f: &mut BufReader<File>, name: &str) -> Result<Layout> {
     let codec = match tag {
         1 => {
             // The container size (block_align / channels) decides the scale; valid bits are left-justified.
-            let bytes = if block_align >= channels && block_align % channels == 0 { block_align / channels } else { bits.div_ceil(8) };
+            let bytes = if block_align >= channels && block_align.is_multiple_of(channels) { block_align / channels } else { bits.div_ceil(8) };
             if !(1..=4).contains(&bytes) {
                 return Err(format!("{name}: {bits}-bit WAV is not supported."));
             }
@@ -325,12 +325,8 @@ pub fn ms_block(block: &[u8], channels: usize, spb: usize, coefs: &[(i32, i32)],
     }
     let start = out.len();
     // The two header samples come out oldest first.
-    for c in 0..channels {
-        out.push(s2[c]);
-    }
-    for c in 0..channels {
-        out.push(s1[c]);
-    }
+    out.extend_from_slice(&s2[..channels]);
+    out.extend_from_slice(&s1[..channels]);
     let mut written = 2usize;
     let mut c = 0usize;
     'outer: for b in &block[7 * channels..] {

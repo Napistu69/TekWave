@@ -1,0 +1,30 @@
+{
+  "format": "tekwave-eq-preset",
+  "version": 1,
+  "name": "FM de-emphasis 50 µs (Europe)",
+  "kind": "param_eq",
+  "origin": {
+    "type": "standard",
+    "standard": "FM broadcast, 50 µs",
+    "note": "First-order de-emphasis with a 50 µs time constant (3183 Hz corner), used in Europe, the UK and Australia. For un-de-emphasised FM captures.",
+    "source": "https://www.electronics-notes.com/articles/audio-video/broadcast-audio/vhf-fm-pre-de-emphasis.php"
+  },
+  "license": "MIT",
+  "bands": [
+    {
+      "type": "time_constant",
+      "enabled": true,
+      "poles_us": [
+        50
+      ],
+      "zeros_us": [],
+      "ref_hz": 10
+    }
+  ],
+  "output_gain_db": 0,
+  "tags": [
+    "radio",
+    "restoration",
+    "standard"
+  ]
+}

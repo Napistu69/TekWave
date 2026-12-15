@@ -1,6 +1,7 @@
 import { SlidersHorizontal, Wand2, ArrowLeftRight, VolumeX, TrendingUp, TrendingDown, Copy, Trash2 } from "lucide-react";
 import { CommitSlider } from "./CommitSlider";
 import { dbText, seconds } from "../lib/format";
+import { InsertChain, type EqPreset } from "./InsertChain";
 import type { ClipFx, Edit, Eq3, Project } from "../lib/types";
 
 export const DEFAULT_EQ: Eq3 = { low_freq: 120, low_gain_db: 0, mid_freq: 1000, mid_gain_db: 0, mid_q: 0.9, high_freq: 8000, high_gain_db: 0 };
@@ -11,9 +12,9 @@ export const NORMALIZE_PRESETS: { label: string; hint: string; fx: ClipFx }[] = 
   { label: "-1 dBFS", hint: "Peak", fx: { kind: "normalize_peak", db: -1 } },
 ];
 
-/** Effects and master: the selected track's (or master) 3-band EQ, clip tools and master gain. */
-export function EffectsPanel({ p, selection, selTrack, ripple, onEdit, onFx }: {
-  p: Project; selection: string[]; selTrack: string | null; ripple: boolean; onEdit(e: Edit): void; onFx(fx: ClipFx, label: string): void;
+/** Effects and master: the selected track's effects chain, the master chain and gain, clip tools. */
+export function EffectsPanel({ p, selection, selTrack, ripple, presets, onEdit, onFx }: {
+  p: Project; selection: string[]; selTrack: string | null; ripple: boolean; presets: EqPreset[]; onEdit(e: Edit): void; onFx(fx: ClipFx, label: string): void;
 }) {
   const track = p.tracks.find((t) => t.id === selTrack) ?? null;
   const clips = p.clips.filter((c) => selection.includes(c.id));
@@ -22,13 +23,13 @@ export function EffectsPanel({ p, selection, selTrack, ripple, onEdit, onFx }: {
   return (
     <aside className="fx-panel glass">
       <section>
-        <h3><SlidersHorizontal className="icon" />EQ: {track ? track.name : "pick a track"}</h3>
-        {track ? <EqBlock p={p} target={track.id} onEdit={onEdit} /> : <p className="hint">Click a track to shape its sound.</p>}
+        <h3><SlidersHorizontal className="icon" />Effects: {track ? track.name : "pick a track"}</h3>
+        {track ? <InsertChain target={track.id} inserts={track.inserts ?? []} master={false} presets={presets} onEdit={onEdit} /> : <p className="hint">Click a track to shape its sound.</p>}
       </section>
       <section>
         <h3><SlidersHorizontal className="icon" />Master</h3>
         <CommitSlider label="Gain" min={-24} max={12} step={0.5} value={p.master.gain_db} format={(x) => dbText(x)} resetTo={0} onCommit={(x) => onEdit({ op: "set_master_gain", gain_db: x })} />
-        <EqBlock p={p} target="master" onEdit={onEdit} />
+        <InsertChain target="master" inserts={p.master.inserts ?? []} master presets={presets} onEdit={onEdit} />
       </section>
       <section>
         <h3><Wand2 className="icon" />Clip{clips.length > 1 ? "s (" + clips.length + ")" : ""}</h3>
@@ -55,18 +56,3 @@ export function EffectsPanel({ p, selection, selTrack, ripple, onEdit, onFx }: {
   );
 }
 
-function EqBlock({ p, target, onEdit }: { p: Project; target: string; onEdit(e: Edit): void }) {
-  const fx = p.effects.find((e) => e.target === target);
-  const eq = fx?.params ?? DEFAULT_EQ;
-  const enabled = fx?.enabled ?? false;
-  const set = (patch: Partial<Eq3>, on = true) => onEdit({ op: "set_effect", target, enabled: on, params: { ...eq, ...patch } });
-  return (
-    <div className="eq">
-      <label className="check small"><input type="checkbox" checked={enabled} onChange={(e) => set({}, e.target.checked)} />EQ on</label>
-      <CommitSlider label={"Low " + Math.round(eq.low_freq) + " Hz"} min={-24} max={24} step={0.5} value={eq.low_gain_db} format={(x) => dbText(x)} resetTo={0} onCommit={(x) => set({ low_gain_db: x })} />
-      <CommitSlider label={"Mid " + (eq.mid_freq >= 1000 ? (eq.mid_freq / 1000).toFixed(1) + " kHz" : Math.round(eq.mid_freq) + " Hz")} min={-24} max={24} step={0.5} value={eq.mid_gain_db} format={(x) => dbText(x)} resetTo={0} onCommit={(x) => set({ mid_gain_db: x })} />
-      <CommitSlider label="Mid freq" min={100} max={10000} step={50} value={eq.mid_freq} format={(x) => (x >= 1000 ? (x / 1000).toFixed(1) + "k" : String(Math.round(x)))} resetTo={1000} onCommit={(x) => set({ mid_freq: x })} />
-      <CommitSlider label={"High " + (eq.high_freq / 1000).toFixed(0) + " kHz"} min={-24} max={24} step={0.5} value={eq.high_gain_db} format={(x) => dbText(x)} resetTo={0} onCommit={(x) => set({ high_gain_db: x })} />
-    </div>
-  );
-}

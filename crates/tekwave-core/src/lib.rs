@@ -1,6 +1,7 @@
 //! tekwave-core: everything about a TekWave project that does not need a sound card.
 //!
-//! * project: the plain-JSON project.json v1 model (all times are whole samples).
+//! * project: the plain-JSON project.json v2 model (v1 files are upgraded on load)
+//! * fx: the insert chain and the built-in processors' settings (all times are whole samples).
 //! * edit + history: non-destructive edits with a full undo/redo stack.
 //! * store: .tekwave folders and .tekwave.zip files, always written atomically.
 //! * peaks + spectrogram: waveform pyramids and spectrogram tiles for the timeline.
@@ -8,6 +9,7 @@
 pub mod audio;
 pub mod edit;
 pub mod error;
+pub mod fx;
 pub mod history;
 pub mod peaks;
 pub mod project;

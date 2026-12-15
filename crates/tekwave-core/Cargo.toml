@@ -9,7 +9,8 @@ repository.workspace = true
 
 [dependencies]
 serde = { version = "1.0.230", features = ["derive"] }
-serde_json = "1.0.157"
+# float_roundtrip: project.json numbers (EQ gains, frequencies) load back bit-for-bit.
+serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
 realfft = "3.5.1"
 blake3 = { version = "1", default-features = false, features = ["std"] }
 zip = { version = "9.9.0", default-features = false }

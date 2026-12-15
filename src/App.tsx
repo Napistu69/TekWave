@@ -4,6 +4,7 @@ import { TitleBar } from "./components/TitleBar";
 import { Transport } from "./components/Transport";
 import { Timeline, type Zoom } from "./components/Timeline";
 import { EffectsPanel } from "./components/EffectsPanel";
+import type { EqPreset } from "./components/InsertChain";
 import { AboutModal, ExportModal, SettingsModal, exportSummary } from "./components/Dialogs";
 import { Toasts, type Toast } from "./components/Toasts";
 import { api, confirmDiscard, isDesktop, onDropFiles, pickAudioFiles, pickProject, pickSaveProject } from "./lib/api";
@@ -28,6 +29,7 @@ export default function App() {
   const [devices, setDevices] = useState<DeviceList | null>(null);
   const [ffmpeg, setFfmpeg] = useState<FfmpegStatus | null>(null);
   const [lufs, setLufs] = useState<number | null>(null);
+  const [presets, setPresets] = useState<EqPreset[]>([]);
   const [modal, setModal] = useState<"settings" | "about" | "export" | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const toastId = useRef(1);
@@ -51,6 +53,7 @@ export default function App() {
         setView(await api.projectState());
         setDevices(await api.devices());
         setFfmpeg(await api.ffmpeg());
+        setPresets(await api.eqPresets().catch(() => []));
       } catch (e) { fail(e); }
     })();
   }, [fail]);
@@ -248,7 +251,7 @@ export default function App() {
               <Timeline view={view} selection={selection} onSelect={setSelection} selTrack={selTrack} onSelectTrack={setSelTrack} playhead={tp.position} loop={loop}
                 zoom={zoom} onZoom={setZoom} snapOn={settings.snap} trackH={trackH} onEdit={onEdit} onSeek={a.seek} onLoop={a.setLoopRange} onError={(m) => toast(m, "error")} />
             </div>
-            <EffectsPanel p={view.project} selection={selection} selTrack={selTrack} ripple={settings.rippleDefault} onEdit={editSafe} onFx={onFx} />
+            <EffectsPanel p={view.project} selection={selection} selTrack={selTrack} ripple={settings.rippleDefault} presets={presets} onEdit={editSafe} onFx={onFx} />
           </div>
           <div className="statusbar glass">
             <span className="sb-item">{view.project.tracks.length} tracks · {view.project.clips.length} clips</span>

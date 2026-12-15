@@ -13,9 +13,9 @@ function project(): Project {
   return {
     format: "tekwave-project", version: 1, name: "t", sample_rate: 48000,
     assets: { a1: { file: "audio/a.wav", hash: "h", rate: 48000, channels: 2, frames: 480000, origin: { kind: "import", name: "a.wav" } } },
-    tracks: [{ id: "t1", name: "One", gain_db: 0, pan: 0, mute: false, solo: false, arm: false, color: "#E5573B", view: "wave" }, { id: "t2", name: "Two", gain_db: 0, pan: 0, mute: false, solo: false, arm: false, color: "#D9A441", view: "wave" }],
+    tracks: [{ id: "t1", name: "One", gain_db: 0, pan: 0, mute: false, solo: false, arm: false, color: "#E5573B", view: "wave", inserts: [] }, { id: "t2", name: "Two", gain_db: 0, pan: 0, mute: false, solo: false, arm: false, color: "#D9A441", view: "wave", inserts: [] }],
     clips: [{ id: "c1", track: "t1", asset: "a1", pos: 48000, src_start: 0, len: 96000, gain_db: 0, name: "c1" }],
-    fades: [], effects: [], markers: [{ id: "m1", pos: 240000, text: "x" }], master: { gain_db: 0 }, next_id: 5,
+    fades: [], markers: [{ id: "m1", pos: 240000, text: "x" }], master: { gain_db: 0, inserts: [] }, next_id: 5,
   };
 }
 

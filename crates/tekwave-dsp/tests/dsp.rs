@@ -4,7 +4,7 @@ use std::sync::Arc;
 use tekwave_core::audio::{db_to_gain, sine, AudioBuffer};
 use tekwave_core::edit::Edit;
 use tekwave_core::history::History;
-use tekwave_core::project::{Asset, Curve, Edge, Eq3, Origin, Project, MASTER};
+use tekwave_core::project::{Asset, Curve, Edge, Eq3, Origin, Project};
 use tekwave_dsp::eq::{Band, Coeffs, Eq3Filter};
 use tekwave_dsp::fade::{clip_fade_gain, fade_in_gain, fade_out_gain};
 use tekwave_dsp::loudness::{self, Preset, Target};
@@ -202,9 +202,10 @@ fn offline_render_is_deterministic_and_block_size_independent() {
     let (mut p, mut assets, _) = dc_project();
     // Make it interesting: a sine asset and an EQ on master and a track.
     assets.insert("a0".into(), Arc::new(sine(48000, 1, 220.0, 0.3, 10000)));
-    p.effects.push(tekwave_core::project::Effect { id: "fx1".into(), target: MASTER.into(), kind: Default::default(), enabled: true, params: Eq3 { low_gain_db: 3.0, high_gain_db: -3.0, ..Eq3::default() } });
-    let t = p.tracks[0].id.clone();
-    p.effects.push(tekwave_core::project::Effect { id: "fx2".into(), target: t, kind: Default::default(), enabled: true, params: Eq3 { mid_gain_db: 6.0, ..Eq3::default() } });
+    use tekwave_core::fx::{Builtin, Insert, Limiter};
+    p.master.inserts.push(Insert::new("fx1".into(), &Builtin::ParamEq(Eq3 { low_gain_db: 3.0, high_gain_db: -3.0, ..Eq3::default() }.to_param_eq())));
+    p.master.inserts.push(Insert::new("fx3".into(), &Builtin::Limiter(Limiter { input_gain_db: 6.0, ..Limiter::default() })));
+    p.tracks[0].inserts.push(Insert::new("fx2".into(), &Builtin::ParamEq(Eq3 { mid_gain_db: 6.0, ..Eq3::default() }.to_param_eq())));
     let (mut g, _) = MixGraph::build(&p, &assets);
     let (a, _) = render_range(&mut g, 0, 7000);
     let (b, _) = render_range(&mut g, 0, 7000);

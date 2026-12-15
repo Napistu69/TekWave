@@ -651,6 +651,11 @@ async fn diagnose_summary() -> CmdResult<DiagnoseSummary> {
     let passed = r.checks.iter().filter(|c| c.ok).count();
     Ok(DiagnoseSummary { ok: r.ok, passed, total: r.checks.len(), text: r.to_text() })
 }
+/// The factory EQ presets (built into the app; all from published standards).
+#[tauri::command]
+fn eq_presets() -> Vec<tekwave_dsp::presets::PresetInfo> {
+    tekwave_dsp::presets::factory()
+}
 #[tauri::command]
 fn check_ffmpeg(st: State<AppState>) -> FfmpegStatus {
     st.check_ffmpeg()
@@ -702,7 +707,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             new_project, open_project, save_project, save_project_as, create_demo_project, get_project_state,
-            apply_edit, undo, redo, apply_clip_dsp,
+            apply_edit, undo, redo, apply_clip_dsp, eq_presets,
             import_audio, export_mixdown, get_waveform_peaks, get_spectrogram, measure_loudness,
             list_audio_devices, transport_play, transport_pause, transport_stop, transport_seek, transport_set_loop, record_start, record_stop, get_transport_state,
             get_settings, save_settings, diagnose_summary, check_ffmpeg, open_external_url

@@ -278,8 +278,9 @@ fn types_ts_matches_what_rust_sends() {
         ("Track", serde_json::to_value(&v.project.tracks[0]).unwrap()),
         ("Clip", serde_json::to_value(&v.project.clips[0]).unwrap()),
         ("Fade", serde_json::to_value(&v.project.fades[0]).unwrap()),
-        ("Eq3", serde_json::to_value(v.project.effects[0].params).unwrap()),
-        ("Effect", serde_json::to_value(&v.project.effects[0]).unwrap()),
+        ("Eq3", serde_json::to_value(tekwave_core::project::Eq3::default()).unwrap()),
+        ("Insert", serde_json::to_value(v.project.all_inserts().next().expect("the demo has an EQ insert")).unwrap()),
+        ("Master", serde_json::to_value(&v.project.master).unwrap()),
         ("Marker", serde_json::to_value(&v.project.markers[0]).unwrap()),
         ("Asset", serde_json::to_value(v.project.assets.values().next().unwrap()).unwrap()),
     ];

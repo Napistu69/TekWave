@@ -5,9 +5,9 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use tekwave_core::audio::{db_to_gain, AudioBuffer};
-use tekwave_core::project::{Curve, Edge, Project, MASTER};
+use tekwave_core::project::{Curve, Edge, Project};
 
-use crate::eq::Eq3Filter;
+use crate::chain::Chain;
 use crate::fade::clip_fade_gain;
 
 /// Largest block rendered in one pass; bigger requests are split.
@@ -38,7 +38,11 @@ pub struct MixTrack {
     pub pan_gains: (f32, f32),
     pub audible: bool,
     pub clips: Vec<MixClip>,
-    pub eq: Option<Eq3Filter>,
+    /// The track's insert chain (runs whenever it has state, even between clips).
+    pub chain: Chain,
+    /// Delay-compensation line so every track lines up with the slowest chain (pre-allocated).
+    pdc: Vec<[f32; 2]>,
+    pdc_pos: usize,
     /// Highest level since the meters were last read (left, right).
     pub peak: [f32; 2],
 }
@@ -79,15 +83,19 @@ pub struct MixGraph {
     pub rate: u32,
     pub tracks: Vec<MixTrack>,
     pub master_gain: f32,
-    pub master_eq: Option<Eq3Filter>,
+    /// Runs after master gain, so a limiter here is the last word on the level.
+    pub master_chain: Chain,
     /// End of the last clip, in samples.
     pub length: u64,
+    /// Total delay of the chains; clips are read this far ahead so output stays on the timeline.
+    pub latency: usize,
     scratch: Vec<f32>,
+    prime: Vec<f32>,
 }
 
 impl MixGraph {
     pub fn empty(rate: u32) -> MixGraph {
-        MixGraph { rate, tracks: Vec::new(), master_gain: 1.0, master_eq: None, length: 0, scratch: vec![0.0; MAX_BLOCK * 2] }
+        MixGraph { rate, tracks: Vec::new(), master_gain: 1.0, master_chain: Chain::default(), length: 0, latency: 0, scratch: vec![0.0; MAX_BLOCK * 2], prime: vec![0.0; MAX_BLOCK * 2] }
     }
 
     /// Build from a project and its decoded audio (asset id -> audio at the project rate).
@@ -118,11 +126,20 @@ impl MixGraph {
             }
             clips.sort_by_key(|c| c.pos);
             g.length = g.length.max(clips.iter().map(|c| c.end()).max().unwrap_or(0));
-            let eq = p.effect_for(&t.id).filter(|e| e.enabled && !e.params.is_flat()).map(|e| Eq3Filter::new(p.sample_rate, e.params));
-            g.tracks.push(MixTrack { id: t.id.clone(), gain: db_to_gain(t.gain_db), pan_gains: pan_gains(t.pan), audible: p.audible(t), clips, eq, peak: [0.0; 2] });
+            let (chain, skipped) = Chain::build(&t.inserts, p.sample_rate);
+            problems.extend(skipped.into_iter().map(|s| format!("effect {s} on {} is not built in; passed through", t.name)));
+            g.tracks.push(MixTrack { id: t.id.clone(), gain: db_to_gain(t.gain_db), pan_gains: pan_gains(t.pan), audible: p.audible(t), clips, chain, pdc: Vec::new(), pdc_pos: 0, peak: [0.0; 2] });
         }
         g.master_gain = db_to_gain(p.master.gain_db);
-        g.master_eq = p.effect_for(MASTER).filter(|e| e.enabled && !e.params.is_flat()).map(|e| Eq3Filter::new(p.sample_rate, e.params));
+        let (mc, skipped) = Chain::build(&p.master.inserts, p.sample_rate);
+        problems.extend(skipped.into_iter().map(|s| format!("effect {s} on the master is not built in; passed through")));
+        g.master_chain = mc;
+        // Delay compensation: pad every track up to the slowest track chain.
+        let worst = g.tracks.iter().map(|t| t.chain.latency()).max().unwrap_or(0);
+        for t in g.tracks.iter_mut() {
+            t.pdc = vec![[0.0; 2]; worst - t.chain.latency()];
+        }
+        g.latency = worst + g.master_chain.latency();
         (g, problems)
     }
 
@@ -141,6 +158,11 @@ impl MixGraph {
     }
 
     fn render_block(&mut self, start: u64, out: &mut [f32]) -> BlockMeter {
+        self.mix(start + self.latency as u64, out)
+    }
+
+    /// Feed the clips from timeline frame `start` through the chains into out.
+    fn mix(&mut self, start: u64, out: &mut [f32]) -> BlockMeter {
         let n = out.len() / 2;
         out.fill(0.0);
         let end = start + n as u64;
@@ -173,11 +195,17 @@ impl MixGraph {
                     scratch[o + 1] += r * g;
                 }
             }
-            // An EQ keeps ringing after a clip ends, so it runs whenever it has state.
-            if let Some(eq) = t.eq.as_mut() {
-                for fr in scratch.as_chunks_mut::<2>().0 {
-                    fr[0] = eq.process(0, fr[0]);
-                    fr[1] = eq.process(1, fr[1]);
+            // A chain keeps ringing after a clip ends, so it runs whenever it exists.
+            if !t.chain.is_empty() || !t.pdc.is_empty() {
+                t.chain.process(scratch);
+                if !t.pdc.is_empty() {
+                    for fr in scratch.as_chunks_mut::<2>().0 {
+                        let old = t.pdc[t.pdc_pos];
+                        t.pdc[t.pdc_pos] = [fr[0], fr[1]];
+                        t.pdc_pos = (t.pdc_pos + 1) % t.pdc.len();
+                        fr[0] = old[0];
+                        fr[1] = old[1];
+                    }
                 }
             } else if !any {
                 continue;
@@ -191,15 +219,14 @@ impl MixGraph {
                 o[1] += r;
             }
         }
+        if self.master_gain != 1.0 {
+            out.iter_mut().for_each(|v| *v *= self.master_gain);
+        }
+        self.master_chain.process(out);
         let mut m = BlockMeter { frames: n, ..Default::default() };
         for fr in out.as_chunks_mut::<2>().0 {
             for c in 0..2 {
-                let mut v = fr[c];
-                if let Some(eq) = self.master_eq.as_mut() {
-                    v = eq.process(c, v);
-                }
-                v *= self.master_gain;
-                fr[c] = v;
+                let v = fr[c];
                 let a = v.abs();
                 m.peak[c] = m.peak[c].max(a);
                 m.sum_sq[c] += (v as f64) * (v as f64);
@@ -219,12 +246,26 @@ impl MixGraph {
     /// Clear filter memory (after a seek, so the old position's tail does not leak in).
     pub fn reset_state(&mut self) {
         for t in self.tracks.iter_mut() {
-            if let Some(eq) = t.eq.as_mut() {
-                eq.reset();
-            }
+            t.chain.reset();
+            t.pdc.iter_mut().for_each(|v| *v = [0.0; 2]);
+            t.pdc_pos = 0;
         }
-        if let Some(eq) = self.master_eq.as_mut() {
-            eq.reset();
+        self.master_chain.reset();
+    }
+
+    /// After a reset, run the `latency` frames before `start` through the chains so the first
+    /// output frame is the audio at `start` (no silent gap, no lost transient). No allocation.
+    pub fn prime(&mut self, start: u64) {
+        let mut done = 0usize;
+        let mut buf = std::mem::take(&mut self.prime);
+        while done < self.latency {
+            let k = (self.latency - done).min(MAX_BLOCK);
+            self.mix(start + done as u64, &mut buf[..k * 2]);
+            done += k;
+        }
+        self.prime = buf;
+        for t in self.tracks.iter_mut() {
+            t.peak = [0.0; 2];
         }
     }
 }
@@ -232,6 +273,7 @@ impl MixGraph {
 /// Render frames [start, end) of the mix offline (export, CLI). Same code as playback.
 pub fn render_range(graph: &mut MixGraph, start: u64, end: u64) -> (AudioBuffer, BlockMeter) {
     graph.reset_state();
+    graph.prime(start);
     let frames = end.saturating_sub(start) as usize;
     let mut out = vec![0.0f32; frames * 2];
     let m = graph.render(start, &mut out);

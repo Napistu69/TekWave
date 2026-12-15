@@ -1,0 +1,33 @@
+{
+  "format": "tekwave-eq-preset",
+  "version": 1,
+  "name": "Tape: cassette Type I 3180/120 µs",
+  "kind": "param_eq",
+  "origin": {
+    "type": "standard",
+    "standard": "IEC cassette, Type I (ferric)",
+    "note": "IEC Type I (normal bias) playback, 3180/120 µs; 0 dB at 1 kHz. For a RAW tape-head signal: assumes the head was recorded through a flat (un-equalised) preamp. Do not use on audio from a normal tape deck's line output, which is already equalised.",
+    "source": "https://richardhess.com/notes/2010/10/08/cassette-equalization-redo/ (citing IASA TC-04)"
+  },
+  "license": "MIT",
+  "bands": [
+    {
+      "type": "time_constant",
+      "enabled": true,
+      "poles_us": [
+        3180
+      ],
+      "zeros_us": [
+        120
+      ],
+      "ref_hz": 1000
+    }
+  ],
+  "output_gain_db": 0,
+  "tags": [
+    "tape",
+    "cassette",
+    "restoration",
+    "standard"
+  ]
+}

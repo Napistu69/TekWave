@@ -1,0 +1,32 @@
+{
+  "format": "tekwave-eq-preset",
+  "version": 1,
+  "name": "CD de-emphasis 50/15 µs",
+  "kind": "param_eq",
+  "origin": {
+    "type": "standard",
+    "standard": "IEC 60908 (Red Book)",
+    "note": "Undoes the optional CD pre-emphasis (pole 50 µs, zero 15 µs; about -10.5 dB of treble). Only for tracks flagged 'with pre-emphasis' that were ripped without de-emphasis.",
+    "source": "https://decode-orc.github.io/analogue-video-specifications/efm/IEC-60908-1999/IEC-60908-1999/ (control field: '2 audio channels with pre-emphasis 50/15 μs')"
+  },
+  "license": "MIT",
+  "bands": [
+    {
+      "type": "time_constant",
+      "enabled": true,
+      "poles_us": [
+        50
+      ],
+      "zeros_us": [
+        15
+      ],
+      "ref_hz": 10
+    }
+  ],
+  "output_gain_db": 0,
+  "tags": [
+    "cd",
+    "restoration",
+    "standard"
+  ]
+}

@@ -1,0 +1,33 @@
+{
+  "format": "tekwave-eq-preset",
+  "version": 1,
+  "name": "Vinyl: RIAA playback",
+  "kind": "param_eq",
+  "origin": {
+    "type": "standard",
+    "standard": "RIAA / IEC 60098",
+    "note": "Phono playback curve, time constants 3180, 318 and 75 µs; 0 dB at 1 kHz (+19.27 dB at 20 Hz, -19.62 dB at 20 kHz). For records captured through a flat (un-equalised) phono preamp.",
+    "source": "https://en.wikipedia.org/wiki/RIAA_equalization ; values: https://www.natural-sound.eu/riaa"
+  },
+  "license": "MIT",
+  "bands": [
+    {
+      "type": "time_constant",
+      "enabled": true,
+      "poles_us": [
+        3180,
+        75
+      ],
+      "zeros_us": [
+        318
+      ],
+      "ref_hz": 1000
+    }
+  ],
+  "output_gain_db": 0,
+  "tags": [
+    "vinyl",
+    "restoration",
+    "standard"
+  ]
+}

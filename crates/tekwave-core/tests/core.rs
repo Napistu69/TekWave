@@ -5,6 +5,7 @@ use tekwave_core::audio::{sine, AudioBuffer};
 use tekwave_core::edit::Edit;
 use tekwave_core::history::History;
 use tekwave_core::peaks::Peaks;
+use tekwave_core::fx::{Builtin, Insert, PARAM_EQ};
 use tekwave_core::project::{Asset, Curve, Edge, Eq3, Origin, Project, MASTER};
 use tekwave_core::settings::Settings;
 use tekwave_core::spectrogram::{row_freq, tile, SpecOptions};
@@ -29,12 +30,12 @@ fn base() -> (Project, History, String, String) {
 
 #[test]
 fn project_json_roundtrip_keeps_unknown_fields_and_integer_positions() {
-    let (mut p, _, t1, _) = base();
+    let (mut p, _, _, _) = base();
     p.unknown.insert("future_feature".into(), serde_json::json!({"x": 1}));
     p.tracks[0].unknown.insert("lane_height".into(), serde_json::json!(88));
-    p.effects.push(tekwave_core::project::Effect { id: "fx1".into(), target: t1, kind: Default::default(), enabled: true, params: Eq3::default() });
+    p.tracks[0].inserts.push(Insert::new("fx1".into(), &Builtin::ParamEq(Eq3::default().to_param_eq())));
     let text = p.to_json().unwrap();
-    for key in ["\"version\": 1", "\"name\": \"Test\"", "\"sample_rate\": 48000", "\"tracks\"", "\"clips\"", "\"fades\"", "\"effects\"", "\"markers\"", "\"master\"", "\"future_feature\"", "\"lane_height\": 88", "\"pos\": 2000"] {
+    for key in ["\"version\": 2", "\"inserts\"", "builtin:param_eq", "\"name\": \"Test\"", "\"sample_rate\": 48000", "\"tracks\"", "\"clips\"", "\"fades\"", "\"markers\"", "\"master\"", "\"future_feature\"", "\"lane_height\": 88", "\"pos\": 2000"] {
         assert!(text.contains(key), "missing {key} in\n{text}");
     }
     let back = Project::from_json(&text).unwrap();
@@ -120,8 +121,12 @@ fn move_duplicate_gain_markers_tracks_and_eq() {
     h.apply(&mut p, &Edit::SetTrack { track: t1.clone(), name: None, gain_db: Some(-6.0), pan: Some(3.0), mute: Some(true), solo: None, arm: Some(true), color: Some("#00ff7f".into()), view: None }).unwrap();
     let t = p.track(&t1).unwrap();
     assert_eq!((t.gain_db, t.pan, t.mute, t.arm, t.color.as_str()), (-6.0, 1.0, true, true, "#00FF7F"));
-    h.apply(&mut p, &Edit::SetEffect { target: MASTER.into(), enabled: true, params: Eq3 { low_gain_db: 50.0, ..Eq3::default() } }).unwrap();
-    assert_eq!(p.effect_for(MASTER).unwrap().params.low_gain_db, 24.0);
+    let params = serde_json::to_value(Eq3 { low_gain_db: 50.0, ..Eq3::default() }.to_param_eq()).unwrap();
+    let mut wild = params.clone();
+    wild["bands"][0]["gain_db"] = serde_json::json!(50.0);
+    let fx = h.apply(&mut p, &Edit::AddInsert { target: MASTER.into(), kind: PARAM_EQ.into(), params: Some(wild), index: None, preset_ref: None }).unwrap().created[0].clone();
+    let Some(Builtin::ParamEq(eq)) = p.master.inserts[0].builtin() else { panic!("not an EQ") };
+    assert_eq!((p.master.inserts[0].id.as_str(), eq.bands[0].gain_db), (fx.as_str(), 24.0), "settings are clamped");
     h.apply(&mut p, &Edit::MoveTrack { track: t2.clone(), to: 0 }).unwrap();
     assert_eq!(p.tracks[0].id, t2);
     h.apply(&mut p, &Edit::RemoveTrack { track: t2.clone() }).unwrap();

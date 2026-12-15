@@ -1,4 +1,4 @@
-// Shapes shared with src-tauri. Project fields are snake_case (project.json v1);
+// Shapes shared with src-tauri. Project fields are snake_case (project.json v2);
 // command results and settings are camelCase.
 
 export type Edge = "in" | "out";
@@ -6,16 +6,23 @@ export type Curve = "linear" | "equal_power";
 export type TrackView = "wave" | "spectrogram";
 
 export interface Asset { file: string; hash: string; rate: number; channels: number; frames: number; origin: { kind: string; name: string } }
-export interface Track { id: string; name: string; gain_db: number; pan: number; mute: boolean; solo: boolean; arm: boolean; color: string; view: TrackView }
+export interface Track { id: string; name: string; gain_db: number; pan: number; mute: boolean; solo: boolean; arm: boolean; color: string; view: TrackView; inserts: Insert[] }
 export interface Clip { id: string; track: string; asset: string; pos: number; src_start: number; len: number; gain_db: number; name: string }
 export interface Fade { clip: string; edge: Edge; len: number; curve: Curve }
 export interface Eq3 { low_freq: number; low_gain_db: number; mid_freq: number; mid_gain_db: number; mid_q: number; high_freq: number; high_gain_db: number }
-export interface Effect { id: string; target: string; kind: "eq3"; enabled: boolean; params: Eq3 }
+/** One processor in a track's or the master's chain (crates/tekwave-core/src/fx.rs). */
+export interface Insert { id: string; kind: string; enabled: boolean; bypass: boolean; params: unknown }
+export type BandType = "highpass" | "lowpass" | "low_shelf" | "high_shelf" | "peaking" | "notch" | "bandpass" | "time_constant";
+export interface EqBand { type: BandType; enabled: boolean; freq: number; gain_db: number; q: number; slope: number; order: number; poles_us?: number[]; zeros_us?: number[]; ref_hz: number }
+export interface ParamEq { bands: EqBand[]; output_gain_db: number }
+export interface GraphicEq { mode: "third_octave31" | "octave10"; gains_db: number[]; range_db: number; output_gain_db: number }
+export interface Limiter { input_gain_db: number; ceiling_dbtp: number; lookahead_ms: number; release_ms: number }
+export interface Master { gain_db: number; inserts: Insert[] }
 export interface Marker { id: string; pos: number; text: string }
 export interface Project {
   format: string; version: number; name: string; sample_rate: number;
-  assets: Record<string, Asset>; tracks: Track[]; clips: Clip[]; fades: Fade[]; effects: Effect[]; markers: Marker[];
-  master: { gain_db: number }; next_id: number;
+  assets: Record<string, Asset>; tracks: Track[]; clips: Clip[]; fades: Fade[]; markers: Marker[];
+  master: Master; next_id: number;
 }
 export interface HistoryState { canUndo: boolean; canRedo: boolean; undoLabel: string | null; redoLabel: string | null; dirty: boolean; steps: number }
 export interface ProjectView { project: Project; history: HistoryState; path: string | null; saveKind: "folder" | "zip" | null; length: number; loaded: string[]; problems: string[] }
@@ -42,8 +49,10 @@ export type Edit =
   | { op: "move_marker"; marker: string; pos: number }
   | { op: "rename_marker"; marker: string; text: string }
   | { op: "remove_marker"; marker: string }
-  | { op: "set_effect"; target: string; enabled: boolean; params: Eq3 }
-  | { op: "remove_effect"; target: string }
+  | { op: "add_insert"; target: string; kind: string; params?: unknown; index?: number | null; preset_ref?: string | null }
+  | { op: "set_insert"; target: string; id: string; enabled?: boolean; bypass?: boolean; params?: unknown; preset_ref?: string }
+  | { op: "remove_insert"; target: string; id: string }
+  | { op: "move_insert"; target: string; id: string; to: number }
   | { op: "set_master_gain"; gain_db: number }
   | { op: "batch"; label: string; edits: Edit[] };
 

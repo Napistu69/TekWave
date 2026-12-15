@@ -64,8 +64,10 @@ impl PlaybackCore {
             }
         }
         if sh.seek_pending.swap(false, Ordering::Acquire) {
-            sh.position.store(sh.seek_to.load(Ordering::Relaxed), Ordering::Relaxed);
+            let to = sh.seek_to.load(Ordering::Relaxed);
+            sh.position.store(to, Ordering::Relaxed);
             self.graph.reset_state();
+            self.graph.prime(to);
         }
         let ch = device_channels.max(1);
         if !sh.playing.load(Ordering::Relaxed) {
@@ -124,6 +126,7 @@ impl PlaybackCore {
                 if pos >= le {
                     pos = ls;
                     self.graph.reset_state();
+                    self.graph.prime(pos);
                 }
                 take = take.min((le - pos) as usize);
             }

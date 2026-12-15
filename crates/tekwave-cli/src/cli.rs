@@ -131,8 +131,8 @@ fn info(args: &[String]) -> Result<String, String> {
         if tr.solo {
             flags.push("solo");
         }
-        if p.effect_for(&tr.id).is_some_and(|e| e.enabled) {
-            flags.push("EQ");
+        if tr.inserts.iter().any(|i| i.enabled) {
+            flags.push("effects");
         }
         t.push_str(&format!("  {:<14} {} clip(s), {:+.1} dB, pan {:+.2}{}\n", tr.name, n, tr.gain_db, tr.pan, if flags.is_empty() { String::new() } else { format!(" [{}]", flags.join(", ")) }));
     }

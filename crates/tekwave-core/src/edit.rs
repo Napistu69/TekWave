@@ -3,7 +3,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::error::{invalid, Result};
-use crate::project::{safe_relative, Asset, Clip, Curve, Edge, Effect, EffectKind, Eq3, Fade, Marker, Project, Track, TrackView, MASTER, TRACK_COLORS};
+use crate::fx::{Builtin, Insert, MAX_INSERTS};
+use crate::project::{safe_relative, Asset, Clip, Curve, Edge, Fade, Marker, Project, Track, TrackView, MASTER, TRACK_COLORS};
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(tag = "op", rename_all = "snake_case")]
@@ -44,8 +45,21 @@ pub enum Edit {
     MoveMarker { marker: String, pos: u64 },
     RenameMarker { marker: String, text: String },
     RemoveMarker { marker: String },
-    SetEffect { target: String, enabled: bool, params: Eq3 },
-    RemoveEffect { target: String },
+    /// Add a processor to a track's or the master's chain (at index, or at the end).
+    /// Without params it starts from the kind's defaults.
+    AddInsert { target: String, kind: String, #[serde(default)] params: Option<serde_json::Value>, #[serde(default)] index: Option<usize>, #[serde(default)] preset_ref: Option<String> },
+    /// Change a processor. Only the given fields change; params replace the old ones whole.
+    SetInsert {
+        target: String,
+        id: String,
+        #[serde(default)] enabled: Option<bool>,
+        #[serde(default)] bypass: Option<bool>,
+        #[serde(default)] params: Option<serde_json::Value>,
+        /// Some("") clears it.
+        #[serde(default)] preset_ref: Option<String>,
+    },
+    RemoveInsert { target: String, id: String },
+    MoveInsert { target: String, id: String, to: usize },
     SetMasterGain { gain_db: f32 },
     /// Several edits as one undo step.
     Batch { label: String, edits: Vec<Edit> },
@@ -88,8 +102,12 @@ impl Edit {
             Edit::MoveMarker { .. } => "Move marker".into(),
             Edit::RenameMarker { .. } => "Rename marker".into(),
             Edit::RemoveMarker { .. } => "Remove marker".into(),
-            Edit::SetEffect { .. } => "EQ".into(),
-            Edit::RemoveEffect { .. } => "Remove EQ".into(),
+            Edit::AddInsert { kind, .. } => format!("Add {}", kind_name(kind)),
+            Edit::SetInsert { enabled: Some(_), params: None, .. } => "Effect on/off".into(),
+            Edit::SetInsert { bypass: Some(_), params: None, .. } => "Bypass effect".into(),
+            Edit::SetInsert { .. } => "Effect settings".into(),
+            Edit::RemoveInsert { .. } => "Remove effect".into(),
+            Edit::MoveInsert { .. } => "Reorder effects".into(),
             Edit::SetMasterGain { .. } => "Master volume".into(),
             Edit::Batch { label, .. } => label.clone(),
         }
@@ -119,6 +137,7 @@ impl Edit {
                     arm: false,
                     color: TRACK_COLORS[n % TRACK_COLORS.len()].into(),
                     view: TrackView::Wave,
+                    inserts: Vec::new(),
                     unknown: Default::default(),
                 };
                 let at = index.unwrap_or(n).min(n);
@@ -131,7 +150,6 @@ impl Edit {
                 let gone: Vec<String> = p.clips.iter().filter(|c| &c.track == track).map(|c| c.id.clone()).collect();
                 p.clips.retain(|c| &c.track != track);
                 p.fades.retain(|f| !gone.contains(&f.clip));
-                p.effects.retain(|e| &e.target != track);
             }
             Edit::MoveTrack { track, to } => {
                 let i = need_track(p, track)?;
@@ -355,21 +373,60 @@ impl Edit {
                     return invalid("That marker is gone.");
                 }
             }
-            Edit::SetEffect { target, enabled, params } => {
-                if target != MASTER {
-                    need_track(p, target)?;
+            Edit::AddInsert { target, kind, params, index, preset_ref } => {
+                need_chain(p, target)?;
+                let b = match params {
+                    Some(v) => Builtin::parse(kind, v).map_err(crate::Error::Invalid)?,
+                    None => Builtin::default_for(kind),
+                };
+                let Some(b) = b else { return invalid(format!("TekWave has no built-in effect called {kind}.")) };
+                let id = p.fresh_id("fx");
+                let mut ins = Insert::new(id.clone(), &b);
+                ins.preset_ref = preset_ref.clone().filter(|s| !s.trim().is_empty());
+                let chain = p.inserts_mut(target).expect("checked");
+                if chain.len() >= MAX_INSERTS {
+                    return invalid(format!("A track can hold up to {MAX_INSERTS} effects."));
                 }
-                let params = params.clamped();
-                if let Some(e) = p.effects.iter_mut().find(|e| &e.target == target) {
-                    e.enabled = *enabled;
-                    e.params = params;
-                } else {
-                    let id = p.fresh_id("fx");
-                    p.effects.push(Effect { id, target: target.clone(), kind: EffectKind::Eq3, enabled: *enabled, params });
+                let at = index.unwrap_or(chain.len()).min(chain.len());
+                chain.insert(at, ins);
+                out.created.push(id);
+            }
+            Edit::SetInsert { target, id, enabled, bypass, params, preset_ref } => {
+                need_chain(p, target)?;
+                let ins = p.inserts_mut(target).expect("checked").iter_mut().find(|i| &i.id == id).ok_or_else(|| crate::Error::Invalid("That effect is gone.".into()))?;
+                if let Some(v) = params {
+                    // Built-in settings are range-checked and stored clamped; others are kept as given.
+                    ins.params = match Builtin::parse(&ins.kind, v).map_err(crate::Error::Invalid)? {
+                        Some(b) => b.to_params(),
+                        None => v.clone(),
+                    };
+                }
+                if let Some(e) = enabled {
+                    ins.enabled = *e;
+                }
+                if let Some(b) = bypass {
+                    ins.bypass = *b;
+                }
+                if let Some(r) = preset_ref {
+                    ins.preset_ref = Some(r.clone()).filter(|s| !s.trim().is_empty());
                 }
             }
-            Edit::RemoveEffect { target } => {
-                p.effects.retain(|e| &e.target != target);
+            Edit::RemoveInsert { target, id } => {
+                need_chain(p, target)?;
+                let chain = p.inserts_mut(target).expect("checked");
+                let before = chain.len();
+                chain.retain(|i| &i.id != id);
+                if chain.len() == before {
+                    return invalid("That effect is gone.");
+                }
+            }
+            Edit::MoveInsert { target, id, to } => {
+                need_chain(p, target)?;
+                let chain = p.inserts_mut(target).expect("checked");
+                let i = chain.iter().position(|i| &i.id == id).ok_or_else(|| crate::Error::Invalid("That effect is gone.".into()))?;
+                let ins = chain.remove(i);
+                let to = (*to).min(chain.len());
+                chain.insert(to, ins);
             }
             Edit::SetMasterGain { gain_db } => {
                 p.master.gain_db = finite(*gain_db, 0.0).clamp(-60.0, 12.0);
@@ -392,6 +449,20 @@ fn finite(v: f32, d: f32) -> f32 {
 
 fn is_hex(c: &str) -> bool {
     c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|ch| ch.is_ascii_hexdigit())
+}
+
+fn need_chain(p: &Project, target: &str) -> Result<()> {
+    if target == MASTER || p.track(target).is_some() { Ok(()) } else { invalid("That track is gone.") }
+}
+
+/// Plain name of an effect kind for the Undo menu.
+pub fn kind_name(kind: &str) -> &str {
+    match kind {
+        crate::fx::PARAM_EQ => "Parametric EQ",
+        crate::fx::GRAPHIC_EQ => "Graphic EQ",
+        crate::fx::LIMITER => "Limiter",
+        _ => "effect",
+    }
 }
 
 fn need_track(p: &Project, id: &str) -> Result<usize> {

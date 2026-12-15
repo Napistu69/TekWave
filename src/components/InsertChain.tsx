@@ -1,0 +1,124 @@
+import { ChevronUp, ChevronDown, Trash2, Plus, Power } from "lucide-react";
+import { CommitSlider } from "./CommitSlider";
+import { dbText } from "../lib/format";
+import type { BandType, Edit, EqBand, GraphicEq, Insert, Limiter, ParamEq } from "../lib/types";
+
+export const PARAM_EQ = "builtin:param_eq";
+export const GRAPHIC_EQ = "builtin:graphic_eq";
+export const LIMITER = "builtin:limiter";
+const NAMES: Record<string, string> = { [PARAM_EQ]: "Parametric EQ", [GRAPHIC_EQ]: "Graphic EQ", [LIMITER]: "Limiter" };
+const BAND_TYPES: { v: BandType; label: string }[] = [
+  { v: "peaking", label: "Bell" }, { v: "low_shelf", label: "Low shelf" }, { v: "high_shelf", label: "High shelf" },
+  { v: "highpass", label: "High-pass" }, { v: "lowpass", label: "Low-pass" }, { v: "notch", label: "Notch" }, { v: "bandpass", label: "Band-pass" },
+];
+const THIRD = ["20", "25", "31.5", "40", "50", "63", "80", "100", "125", "160", "200", "250", "315", "400", "500", "630", "800", "1k", "1.25k", "1.6k", "2k", "2.5k", "3.15k", "4k", "5k", "6.3k", "8k", "10k", "12.5k", "16k", "20k"];
+const OCTAVE = ["31.5", "63", "125", "250", "500", "1k", "2k", "4k", "8k", "16k"];
+
+/** A factory EQ preset, as sent by the eq_presets command. */
+export interface EqPreset { file: string; name: string; note: string; source: string; params: ParamEq }
+
+const hz = (x: number) => (x >= 1000 ? (x / 1000).toFixed(x >= 10000 ? 0 : 1) + "k" : String(Math.round(x)));
+// Log-scale frequency slider: 0..1000 maps to 10 Hz..22 kHz.
+const toPos = (f: number) => Math.round((Math.log(f / 10) / Math.log(2200)) * 1000);
+const toHz = (p: number) => Math.round(10 * Math.pow(2200, p / 1000));
+const newBand = (): EqBand => ({ type: "peaking", enabled: true, freq: 1000, gain_db: 0, q: 0.707, slope: 1, order: 2, ref_hz: 1000 });
+
+/** The effects chain of one track (or the master): add, switch off, bypass, reorder, remove, adjust. */
+export function InsertChain({ target, inserts, master, presets, onEdit }: {
+  target: string; inserts: Insert[]; master: boolean; presets: EqPreset[]; onEdit(e: Edit): void;
+}) {
+  const add = (kind: string) => onEdit({ op: "add_insert", target, kind });
+  return (
+    <div className="chain">
+      {inserts.length === 0 ? <p className="hint">No effects yet. Add one below.</p> : null}
+      {inserts.map((ins, i) => (
+        <div key={ins.id} className={"insert" + (ins.enabled ? "" : " off")}>
+          <div className="insert-head">
+            <button className={"btn icon-btn small" + (ins.enabled ? " on" : "")} title={ins.enabled ? "Turn off (takes it out completely)" : "Turn on"} aria-label={(ins.enabled ? "Turn off " : "Turn on ") + (NAMES[ins.kind] ?? ins.kind)} onClick={() => onEdit({ op: "set_insert", target, id: ins.id, enabled: !ins.enabled })}><Power className="icon" /></button>
+            <span className="insert-name">{NAMES[ins.kind] ?? ins.kind}</span>
+            <label className="check small" title="Hear it without this effect (keeps its timing)"><input type="checkbox" checked={ins.bypass} onChange={(e) => onEdit({ op: "set_insert", target, id: ins.id, bypass: e.target.checked })} />Bypass</label>
+            <button className="btn icon-btn small" disabled={i === 0} title="Move up" aria-label="Move up" onClick={() => onEdit({ op: "move_insert", target, id: ins.id, to: i - 1 })}><ChevronUp className="icon" /></button>
+            <button className="btn icon-btn small" disabled={i === inserts.length - 1} title="Move down" aria-label="Move down" onClick={() => onEdit({ op: "move_insert", target, id: ins.id, to: i + 1 })}><ChevronDown className="icon" /></button>
+            <button className="btn icon-btn small danger" title="Remove" aria-label="Remove effect" onClick={() => onEdit({ op: "remove_insert", target, id: ins.id })}><Trash2 className="icon" /></button>
+          </div>
+          {ins.kind === PARAM_EQ ? <ParamEqEditor p={ins.params as ParamEq} presets={presets} set={(params, preset_ref) => onEdit({ op: "set_insert", target, id: ins.id, params, preset_ref: preset_ref ?? "" })} /> : null}
+          {ins.kind === GRAPHIC_EQ ? <GraphicEqEditor g={ins.params as GraphicEq} set={(params) => onEdit({ op: "set_insert", target, id: ins.id, params })} /> : null}
+          {ins.kind === LIMITER ? <LimiterEditor l={ins.params as Limiter} set={(params) => onEdit({ op: "set_insert", target, id: ins.id, params })} /> : null}
+        </div>
+      ))}
+      <div className="fx-grid">
+        <button className="btn ghost small" onClick={() => add(PARAM_EQ)}><Plus className="icon" />Parametric EQ</button>
+        <button className="btn ghost small" onClick={() => add(GRAPHIC_EQ)}><Plus className="icon" />Graphic EQ</button>
+        {master ? <button className="btn ghost small" title="True-peak limiter, -1.0 dBTP ceiling" onClick={() => add(LIMITER)}><Plus className="icon" />Limiter</button> : null}
+      </div>
+    </div>
+  );
+}
+
+function ParamEqEditor({ p, presets, set }: { p: ParamEq; presets: EqPreset[]; set(p: ParamEq, preset?: string): void }) {
+  const bands = p.bands ?? [];
+  const setBand = (i: number, patch: Partial<EqBand>) => set({ ...p, bands: bands.map((b, j) => (j === i ? { ...b, ...patch } : b)) });
+  return (
+    <div className="eq">
+      {presets.length ? (
+        <select className="small" aria-label="EQ preset" value="" onChange={(e) => { const pr = presets.find((x) => x.file === e.target.value); if (pr) set(pr.params, pr.file); }}>
+          <option value="">Load a preset...</option>
+          {presets.map((pr) => <option key={pr.file} value={pr.file} title={pr.note}>{pr.name}</option>)}
+        </select>
+      ) : null}
+      {bands.map((b, i) => (
+        <div key={i} className="band">
+          <div className="band-head">
+            <label className="check small"><input type="checkbox" checked={b.enabled} onChange={(e) => setBand(i, { enabled: e.target.checked })} />Band {i + 1}</label>
+            {b.type === "time_constant" ? <span className="small muted">Standard curve</span> : (
+              <select className="small" aria-label={"Band " + (i + 1) + " type"} value={b.type} onChange={(e) => setBand(i, { type: e.target.value as BandType })}>
+                {BAND_TYPES.map((t) => <option key={t.v} value={t.v}>{t.label}</option>)}
+              </select>
+            )}
+            <button className="btn icon-btn small danger" aria-label={"Remove band " + (i + 1)} title="Remove band" onClick={() => set({ ...p, bands: bands.filter((_, j) => j !== i) })}><Trash2 className="icon" /></button>
+          </div>
+          {b.type === "time_constant" ? null : <>
+            <CommitSlider label="Freq" min={0} max={1000} step={1} value={toPos(b.freq)} format={(x) => hz(toHz(x)) + " Hz"} resetTo={toPos(1000)} onCommit={(x) => setBand(i, { freq: toHz(x) })} />
+            {["peaking", "low_shelf", "high_shelf"].includes(b.type) ? <CommitSlider label="Gain" min={-24} max={24} step={0.5} value={b.gain_db} format={dbText} resetTo={0} onCommit={(x) => setBand(i, { gain_db: x })} /> : null}
+            {["peaking", "notch", "bandpass"].includes(b.type) ? <CommitSlider label="Q" min={0.1} max={b.type === "notch" ? 50 : 18} step={0.1} value={b.q} format={(x) => x.toFixed(1)} resetTo={0.7} onCommit={(x) => setBand(i, { q: x })} /> : null}
+            {["highpass", "lowpass"].includes(b.type) ? <CommitSlider label="Slope" min={1} max={8} step={1} value={b.order} format={(x) => x * 6 + " dB/oct"} resetTo={2} onCommit={(x) => setBand(i, { order: x })} /> : null}
+          </>}
+        </div>
+      ))}
+      {bands.length < 8 ? <button className="btn ghost small" onClick={() => set({ ...p, bands: [...bands, newBand()] })}><Plus className="icon" />Add band</button> : null}
+      <CommitSlider label="Output" min={-24} max={24} step={0.5} value={p.output_gain_db ?? 0} format={dbText} resetTo={0} onCommit={(x) => set({ ...p, output_gain_db: x })} />
+    </div>
+  );
+}
+
+function GraphicEqEditor({ g, set }: { g: GraphicEq; set(g: GraphicEq): void }) {
+  const labels = g.mode === "octave10" ? OCTAVE : THIRD;
+  const r = g.range_db > 12 ? 24 : 12;
+  return (
+    <div className="eq">
+      <div className="row-btns">
+        <select className="small" aria-label="Bands" value={g.mode} onChange={(e) => set({ ...g, mode: e.target.value as GraphicEq["mode"], gains_db: [] })}>
+          <option value="third_octave31">31 bands (1/3 octave)</option>
+          <option value="octave10">10 bands (octave)</option>
+        </select>
+        <select className="small" aria-label="Fader range" value={r} onChange={(e) => set({ ...g, range_db: Number(e.target.value) })}>
+          <option value={12}>±12 dB</option><option value={24}>±24 dB</option>
+        </select>
+        <button className="btn ghost small" onClick={() => set({ ...g, gains_db: labels.map(() => 0) })}>Flat</button>
+      </div>
+      {labels.map((l, i) => <CommitSlider key={l} className="geq" label={l + " Hz"} min={-r} max={r} step={0.5} value={g.gains_db?.[i] ?? 0} format={dbText} resetTo={0} onCommit={(x) => set({ ...g, gains_db: labels.map((_, j) => (j === i ? x : g.gains_db?.[j] ?? 0)) })} />)}
+      <CommitSlider label="Output" min={-24} max={24} step={0.5} value={g.output_gain_db ?? 0} format={dbText} resetTo={0} onCommit={(x) => set({ ...g, output_gain_db: x })} />
+    </div>
+  );
+}
+
+function LimiterEditor({ l, set }: { l: Limiter; set(l: Limiter): void }) {
+  return (
+    <div className="eq">
+      <CommitSlider label="Ceiling" min={-6} max={0} step={0.1} value={l.ceiling_dbtp} format={(x) => x.toFixed(1) + " dBTP"} resetTo={-1} onCommit={(x) => set({ ...l, ceiling_dbtp: x })} />
+      <CommitSlider label="Input gain" min={0} max={24} step={0.5} value={l.input_gain_db} format={dbText} resetTo={0} onCommit={(x) => set({ ...l, input_gain_db: x })} />
+      <CommitSlider label="Lookahead" min={1} max={10} step={0.5} value={l.lookahead_ms} format={(x) => x.toFixed(1) + " ms"} resetTo={5} onCommit={(x) => set({ ...l, lookahead_ms: x })} />
+      <CommitSlider label="Release" min={10} max={1000} step={10} value={l.release_ms} format={(x) => Math.round(x) + " ms"} resetTo={80} onCommit={(x) => set({ ...l, release_ms: x })} />
+    </div>
+  );
+}

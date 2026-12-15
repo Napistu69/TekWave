@@ -2,6 +2,7 @@
 import type {
   ClipFx, DeviceList, DiagnoseSummary, Edit, EditResult, ExportReport, ExportRequest, FfmpegStatus, FxResult, ImportResult, Measurement, ProjectView, Settings, TransportState,
 } from "./types";
+import type { EqPreset } from "../components/InsertChain";
 
 export const isDesktop = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 export const VERSION = "0.1.0";
@@ -11,7 +12,7 @@ export const AUDIO_EXTS = ["wav", "wave", "flac", "mp3", "ogg", "oga", "m4a", "m
 /** Every Rust command the window calls. A test checks each one is registered in lib.rs. */
 export const COMMANDS = [
   "new_project", "open_project", "save_project", "save_project_as", "create_demo_project", "get_project_state",
-  "apply_edit", "undo", "redo", "apply_clip_dsp",
+  "apply_edit", "undo", "redo", "apply_clip_dsp", "eq_presets",
   "import_audio", "export_mixdown", "get_waveform_peaks", "get_spectrogram", "measure_loudness",
   "list_audio_devices", "transport_play", "transport_pause", "transport_stop", "transport_seek", "transport_set_loop", "record_start", "record_stop", "get_transport_state",
   "get_settings", "save_settings", "diagnose_summary", "check_ffmpeg", "open_external_url",
@@ -53,6 +54,7 @@ export const api = {
   saveSettings: (settings: Settings) => call<Settings>("save_settings", { settings }),
   diagnose: () => call<DiagnoseSummary>("diagnose_summary"),
   ffmpeg: () => call<FfmpegStatus>("check_ffmpeg"),
+  eqPresets: () => call<EqPreset[]>("eq_presets"),
   openUrl: (url: string) => call<void>("open_external_url", { url }),
 };
 

@@ -68,7 +68,8 @@ pub fn build_into(dir: &Path, rate: u32) -> Result<Project, String> {
         let c = ap(&mut h, &mut p, Edit::AddClip { track: t.clone(), asset: id, pos: (start * rate as f64) as u64, src_start: 0, len: None, name: Some(name.into()) })?.created[0].clone();
         match name {
             "Voice" => {
-                ap(&mut h, &mut p, Edit::SetEffect { target: t.clone(), enabled: true, params: Eq3 { low_gain_db: -6.0, mid_freq: 3000.0, mid_gain_db: 3.0, ..Eq3::default() } })?;
+                let eq = Eq3 { low_gain_db: -6.0, mid_freq: 3000.0, mid_gain_db: 3.0, ..Eq3::default() }.to_param_eq();
+                ap(&mut h, &mut p, Edit::AddInsert { target: t.clone(), kind: tekwave_core::fx::PARAM_EQ.into(), params: Some(tekwave_core::fx::Builtin::ParamEq(eq).to_params()), index: None, preset_ref: None })?;
             }
             "Music bed" => {
                 ap(&mut h, &mut p, Edit::SetTrack { track: t.clone(), name: None, gain_db: Some(-4.0), pan: None, mute: None, solo: None, arm: None, color: None, view: None })?;
