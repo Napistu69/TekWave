@@ -1,7 +1,7 @@
 //! The "tekwave" command.
 use std::path::{Path, PathBuf};
 
-use tekwave_io::ExportFormat;
+use tekwave_io::{Dither, ExportFormat};
 
 use crate::render::{lufs_text, RenderOptions};
 
@@ -9,7 +9,8 @@ pub const HELP: &str = "TekWave command line (offline, no network)
 
 Usage:
   tekwave render <project> -o <out.wav|out.flac|...> [--format wav16|wav24|wav32f|flac16|flac24|mp3|opus|ogg|m4a]
-                 [--lufs -16] [--peak -1] [--start SECONDS] [--end SECONDS] [--ffmpeg PATH]
+                 [--preset podcast|streaming|broadcast|master16|share|archive]
+                 [--lufs -16] [--peak -1] [--dither tpdf|shaped|none] [--start SECONDS] [--end SECONDS] [--ffmpeg PATH]
   tekwave info <project>
   tekwave demo <new-folder.tekwave | new-file.tekwave.zip>
   tekwave diagnose [--ffmpeg PATH]
@@ -17,7 +18,9 @@ Usage:
 
 <project> is a .tekwave folder, its project.json, or a .tekwave.zip file.
 --lufs sets integrated loudness (podcast -16, streaming -14, broadcast -23) with a -1 dBTP ceiling.
---peak sets the highest sample in dBFS instead.";
+--peak sets the highest sample in dBFS instead.
+--preset picks format, level and dither in one go; --format, --lufs, --peak and --dither override it.
+--dither: tpdf (default), shaped (noise-shaped, quietest hiss for 16-bit) or none.";
 
 /// Run with the arguments after the program name. Returns (exit code, text to print).
 pub fn run(args: &[String], linked: &str) -> (i32, String) {
@@ -47,7 +50,7 @@ fn flag(args: &[String], name: &str) -> Option<String> {
 }
 
 fn positional(args: &[String]) -> Vec<&String> {
-    let takes_value = ["-o", "--out", "--format", "--lufs", "--peak", "--start", "--end", "--ffmpeg"];
+    let takes_value = ["-o", "--out", "--format", "--lufs", "--peak", "--start", "--end", "--ffmpeg", "--preset", "--dither"];
     let mut out = Vec::new();
     let mut skip = false;
     for a in args {
@@ -74,17 +77,30 @@ fn num(args: &[String], name: &str) -> Result<Option<f64>, String> {
 fn render(args: &[String]) -> Result<String, String> {
     let project = positional(args).first().map(|s| PathBuf::from(s.as_str())).ok_or("render needs a project path")?;
     let out = flag(args, "-o").or_else(|| flag(args, "--out")).map(PathBuf::from).ok_or("render needs -o <output file>")?;
-    let format = match flag(args, "--format") {
-        Some(f) => ExportFormat::parse(&f).ok_or(format!("unknown format \"{f}\""))?,
-        None => ExportFormat::from_path(&out).ok_or("add --format, or end the output name in .wav, .flac, .mp3, .opus, .ogg or .m4a")?,
+    let preset = match flag(args, "--preset") {
+        Some(id) => Some(crate::render::preset(&id).ok_or(format!("unknown preset \"{id}\" (podcast, streaming, broadcast, master16, share, archive)"))?),
+        None => None,
     };
-    let lufs = num(args, "--lufs")?;
+    let format = match (flag(args, "--format"), preset) {
+        (Some(f), _) => ExportFormat::parse(&f).ok_or(format!("unknown format \"{f}\""))?,
+        (None, Some(p)) => p.format,
+        (None, None) => ExportFormat::from_path(&out).ok_or("add --format, or end the output name in .wav, .flac, .mp3, .opus, .ogg or .m4a")?,
+    };
+    let dither = match (flag(args, "--dither"), preset) {
+        (Some(d), _) => Dither::parse(&d).ok_or(format!("unknown dither \"{d}\" (tpdf, shaped, none)"))?,
+        (None, Some(p)) => p.dither,
+        (None, None) => Dither::Tpdf,
+    };
+    let (given_lufs, given_peak) = (num(args, "--lufs")?, num(args, "--peak")?);
+    let (lufs, peak) = match (given_lufs, given_peak, preset) {
+        (None, None, Some(p)) => (p.lufs, p.peak_db),
+        _ => (given_lufs, given_peak),
+    };
     if let Some(l) = lufs {
         if !(-40.0..=-5.0).contains(&l) {
             return Err("--lufs should be between -40 and -5 (podcast -16, streaming -14, broadcast -23)".into());
         }
     }
-    let peak = num(args, "--peak")?;
     let ff_path = flag(args, "--ffmpeg");
     let ff = if format.needs_ffmpeg() {
         Some(tekwave_io::ffmpeg::find(ff_path.as_deref()).ok_or("this format needs FFmpeg, which was not found (use --ffmpeg PATH, or export WAV/FLAC)")?)
@@ -98,6 +114,7 @@ fn render(args: &[String]) -> Result<String, String> {
         end: num(args, "--end")?.map(|v| (v.max(0.0) * rate) as u64),
         lufs,
         peak_db: peak,
+        dither,
     };
     let assets = crate::session::load_audio(&s.project, &s.dir)?;
     let r = crate::render::export_mix(&s.project, &assets, &out, format, opts, ff.as_ref())?;

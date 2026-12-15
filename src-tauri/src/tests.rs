@@ -281,6 +281,7 @@ fn types_ts_matches_what_rust_sends() {
         ("ImportResult", serde_json::to_value(&imp).unwrap()),
         ("ExportReport", serde_json::to_value(&exp).unwrap()),
         ("Measurement", serde_json::to_value(exp.before).unwrap()),
+        ("ExportPreset", serde_json::to_value(&crate::export_preset_views()[0]).unwrap()),
         ("TransportState", serde_json::to_value(&tr).unwrap()),
         ("Meter", serde_json::to_value(&tr.master).unwrap()),
         ("FfmpegStatus", serde_json::to_value(st.check_ffmpeg()).unwrap()),

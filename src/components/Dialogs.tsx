@@ -4,7 +4,8 @@ import { Modal } from "./Modal";
 import { LINKS, VERSION, api, pickSaveAudio } from "../lib/api";
 import { errText, lufsText } from "../lib/format";
 import { DEFAULT_SETTINGS, FONT_FAMILIES, MAX_FONT, MIN_FONT, SAMPLE_RATES, THEMES, normalizeSettings } from "../lib/theme";
-import type { DiagnoseSummary, ExportReport, FfmpegStatus, Settings, ThemeName } from "../lib/types";
+import type { DiagnoseSummary, Dither, ExportPreset, ExportReport, FfmpegStatus, Settings, ThemeName } from "../lib/types";
+import { DITHERS, LOUDNESS_TARGETS, targetFor, usesDither } from "../lib/exportPresets";
 
 export const EXPORT_FORMATS: { id: string; label: string; ext: string; ffmpeg: boolean }[] = [
   { id: "wav16", label: "WAV 16-bit", ext: "wav", ffmpeg: false },
@@ -17,13 +18,7 @@ export const EXPORT_FORMATS: { id: string; label: string; ext: string; ffmpeg: b
   { id: "ogg", label: "Ogg Vorbis", ext: "ogg", ffmpeg: true },
   { id: "m4a", label: "M4A (AAC)", ext: "m4a", ffmpeg: true },
 ];
-export const LOUDNESS_TARGETS: { id: string; label: string; lufs: number | null; peak: number | null }[] = [
-  { id: "none", label: "Leave as mixed", lufs: null, peak: null },
-  { id: "-16", label: "-16 LUFS (podcast)", lufs: -16, peak: null },
-  { id: "-14", label: "-14 LUFS (streaming)", lufs: -14, peak: null },
-  { id: "-23", label: "-23 LUFS (broadcast)", lufs: -23, peak: null },
-  { id: "peak", label: "Peak at -1 dBFS", lufs: null, peak: -1 },
-];
+export { LOUDNESS_TARGETS };
 
 export function ExportModal({ name, ffmpeg, loop, onClose, onDone, onError }: {
   name: string; ffmpeg: FfmpegStatus | null; loop: { on: boolean; start: number; end: number }; onClose(): void; onDone(r: ExportReport): void; onError(m: string): void;
@@ -32,6 +27,18 @@ export function ExportModal({ name, ffmpeg, loop, onClose, onDone, onError }: {
   const [target, setTarget] = useState("-16");
   const [range, setRange] = useState<"all" | "loop">("all");
   const [busy, setBusy] = useState(false);
+  const [dither, setDither] = useState<Dither>("tpdf");
+  const [presets, setPresets] = useState<ExportPreset[]>([]);
+  const [preset, setPreset] = useState("");
+  useEffect(() => { api.exportPresets().then(setPresets).catch(() => setPresets([])); }, []);
+  function choose(id: string) {
+    setPreset(id);
+    const p = presets.find((x) => x.id === id);
+    if (!p) return;
+    setFormat(p.format);
+    setTarget(targetFor(p) ?? "none");
+    setDither(p.dither);
+  }
   const can = (id: string) => !EXPORT_FORMATS.find((f) => f.id === id)?.ffmpeg || !!ffmpeg?.formats.includes(id);
   async function go() {
     const f = EXPORT_FORMATS.find((x) => x.id === format)!;
@@ -40,26 +47,44 @@ export function ExportModal({ name, ffmpeg, loop, onClose, onDone, onError }: {
     const t = LOUDNESS_TARGETS.find((x) => x.id === target)!;
     setBusy(true);
     try {
-      const r = await api.exportMixdown({ path, format, lufs: t.lufs, peakDb: t.peak, start: range === "loop" ? loop.start : null, end: range === "loop" ? loop.end : null });
+      const r = await api.exportMixdown({ path, format, lufs: t.lufs, peakDb: t.peak, dither, start: range === "loop" ? loop.start : null, end: range === "loop" ? loop.end : null });
       onDone(r);
     } catch (e) { onError(errText(e)); } finally { setBusy(false); }
   }
   return (
     <Modal title="Export mixdown" onClose={onClose}>
+      {presets.length > 0 && (
+        <>
+          <h3>Preset</h3>
+          <select value={preset} onChange={(e) => choose(e.target.value)} aria-label="Export preset">
+            <option value="">Choose your own</option>
+            {presets.map((p) => <option key={p.id} value={p.id} disabled={!can(p.format)}>{p.label}</option>)}
+          </select>
+          {presets.find((p) => p.id === preset) ? <p className="hint">{presets.find((p) => p.id === preset)!.note}</p> : null}
+        </>
+      )}
       <h3>Format</h3>
       <div className="fmt-grid">
         {EXPORT_FORMATS.map((f) => (
           <label key={f.id} className={"fmt" + (format === f.id ? " on" : "") + (can(f.id) ? "" : " off")} title={can(f.id) ? f.label : "Needs FFmpeg. Install it, or set its path in Settings."}>
-            <input type="radio" name="fmt" value={f.id} checked={format === f.id} disabled={!can(f.id)} onChange={() => setFormat(f.id)} />{f.label}
+            <input type="radio" name="fmt" value={f.id} checked={format === f.id} disabled={!can(f.id)} onChange={() => { setFormat(f.id); setPreset(""); }} />{f.label}
           </label>
         ))}
       </div>
       {!ffmpeg?.found ? <p className="hint">MP3, Opus, Ogg and M4A use FFmpeg, a free separate program. TekWave did not find it. <button className="linkish" onClick={() => void api.openUrl(LINKS.ffmpeg)}>Get FFmpeg</button></p> : <p className="hint">FFmpeg found: {ffmpeg.version}</p>}
       <h3>Loudness</h3>
-      <select value={target} onChange={(e) => setTarget(e.target.value)} aria-label="Loudness target">
+      <select value={target} onChange={(e) => { setTarget(e.target.value); setPreset(""); }} aria-label="Loudness target">
         {LOUDNESS_TARGETS.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
       </select>
       <p className="hint">LUFS targets also keep peaks under -1 dB so nothing distorts.</p>
+      {usesDither(format) && (
+        <>
+          <h3>Dither</h3>
+          <div className="seg">
+            {DITHERS.map((d) => <button key={d.id} className={dither === d.id ? "on" : ""} title={d.hint} onClick={() => { setDither(d.id); setPreset(""); }}>{d.label}</button>)}
+          </div>
+        </>
+      )}
       <h3>Range</h3>
       <div className="seg">
         <button className={range === "all" ? "on" : ""} onClick={() => setRange("all")}>Whole project</button>

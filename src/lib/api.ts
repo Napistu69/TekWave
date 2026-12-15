@@ -1,6 +1,6 @@
 // Typed wrappers round the Rust commands in src-tauri/src/lib.rs, plus the file dialogs.
 import type {
-  ClipFx, DeviceList, DiagnoseSummary, Edit, EditResult, ExportReport, ExportRequest, FfmpegStatus, FxResult, ImportResult, Measurement, ProjectView, Settings, TransportState,
+  ClipFx, DeviceList, DiagnoseSummary, Edit, EditResult, ExportPreset, ExportReport, ExportRequest, FfmpegStatus, FxResult, ImportResult, Measurement, ProjectView, Settings, TransportState,
 } from "./types";
 import type { EqPreset } from "../components/InsertChain";
 
@@ -13,7 +13,7 @@ export const AUDIO_EXTS = ["wav", "wave", "flac", "mp3", "ogg", "oga", "m4a", "m
 export const COMMANDS = [
   "new_project", "open_project", "save_project", "save_project_as", "create_demo_project", "get_project_state",
   "apply_edit", "undo", "redo", "apply_clip_dsp", "eq_presets",
-  "import_audio", "export_mixdown", "get_waveform_peaks", "get_spectrogram", "measure_loudness",
+  "import_audio", "export_mixdown", "export_presets", "get_waveform_peaks", "get_spectrogram", "measure_loudness",
   "list_audio_devices", "transport_play", "transport_pause", "transport_stop", "transport_seek", "transport_set_loop", "record_start", "record_stop", "get_transport_state",
   "get_settings", "save_settings", "diagnose_summary", "check_ffmpeg", "open_external_url",
 ] as const;
@@ -38,6 +38,7 @@ export const api = {
   clipFx: (clips: string[], fx: ClipFx) => call<FxResult>("apply_clip_dsp", { clips, fx }),
   importAudio: (paths: string[], track: string | null, pos: number) => call<ImportResult>("import_audio", { paths, track, pos }),
   exportMixdown: (request: ExportRequest) => call<ExportReport>("export_mixdown", { request }),
+  exportPresets: () => call<ExportPreset[]>("export_presets"),
   peaks: (asset: string, channel: number, start: number, end: number, columns: number) => call<number[]>("get_waveform_peaks", { asset, channel, start, end, columns }),
   spectrogram: (asset: string, start: number, end: number, columns: number, rows: number) => call<ArrayBuffer>("get_spectrogram", { asset, start, end, columns, rows }),
   loudness: (clip: string | null) => call<Measurement>("measure_loudness", { clip }),

@@ -100,6 +100,28 @@ pub struct ExportRequest {
     pub peak_db: Option<f64>,
     pub start: Option<u64>,
     pub end: Option<u64>,
+    /// tpdf (default), shaped or none; used for 16- and 24-bit files.
+    pub dither: Option<String>,
+}
+
+/// An export preset as the window sees it.
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct PresetView {
+    pub id: String,
+    pub label: String,
+    pub format: String,
+    pub lufs: Option<f64>,
+    pub peak_db: Option<f64>,
+    pub dither: String,
+    pub note: String,
+}
+
+pub fn export_preset_views() -> Vec<PresetView> {
+    tekwave_cli::render::PRESETS
+        .iter()
+        .map(|p| PresetView { id: p.id.into(), label: p.label.into(), format: p.format.id().into(), lufs: p.lufs, peak_db: p.peak_db, dither: p.dither.id().into(), note: p.note.into() })
+        .collect()
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -338,7 +360,11 @@ impl AppState {
             let d = lock(&self.doc)?;
             (d.project.clone(), d.audio.clone())
         };
-        let opts = RenderOptions { start: req.start, end: req.end, lufs: req.lufs, peak_db: req.peak_db.map(|p| p.clamp(-30.0, 0.0)) };
+        let dither = match req.dither.as_deref() {
+            Some(d) => tekwave_io::Dither::parse(d).ok_or_else(|| format!("Unknown dither \"{d}\"."))?,
+            None => tekwave_io::Dither::Tpdf,
+        };
+        let opts = RenderOptions { start: req.start, end: req.end, lufs: req.lufs, peak_db: req.peak_db.map(|p| p.clamp(-30.0, 0.0)), dither };
         let r = render::export_mix(&project, &audio, &path, format, opts, ff.as_ref())?;
         Ok(ExportReport {
             path: path.display().to_string(),
@@ -589,6 +615,10 @@ async fn export_mixdown(app: AppHandle, request: ExportRequest) -> CmdResult<Exp
     tauri::async_runtime::spawn_blocking(move || app.state::<AppState>().export_mixdown(&request)).await.map_err(|e| e.to_string())?
 }
 #[tauri::command]
+fn export_presets() -> Vec<PresetView> {
+    export_preset_views()
+}
+#[tauri::command]
 fn get_waveform_peaks(st: State<AppState>, asset: String, channel: usize, start: u64, end: u64, columns: usize) -> CmdResult<Vec<f32>> {
     st.waveform_peaks(&asset, channel, start, end, columns)
 }
@@ -708,7 +738,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             new_project, open_project, save_project, save_project_as, create_demo_project, get_project_state,
             apply_edit, undo, redo, apply_clip_dsp, eq_presets,
-            import_audio, export_mixdown, get_waveform_peaks, get_spectrogram, measure_loudness,
+            import_audio, export_mixdown, export_presets, get_waveform_peaks, get_spectrogram, measure_loudness,
             list_audio_devices, transport_play, transport_pause, transport_stop, transport_seek, transport_set_loop, record_start, record_stop, get_transport_state,
             get_settings, save_settings, diagnose_summary, check_ffmpeg, open_external_url
         ])

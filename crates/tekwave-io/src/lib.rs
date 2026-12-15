@@ -15,7 +15,7 @@ pub mod pcm;
 pub mod wavfix;
 
 pub use decode::{conform, decode_file};
-pub use export::{export, ExportFormat};
+pub use export::{export, export_with, Dither, ExportFormat};
 
 /// Plain-words error for anything audio-file related.
 pub type Result<T> = std::result::Result<T, String>;

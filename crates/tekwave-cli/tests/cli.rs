@@ -105,3 +105,49 @@ fn timecodes() {
     assert_eq!(tekwave_cli::timecode(48000 * 61 + 24000, 48000), "01:01.500");
     assert_eq!(tekwave_cli::timecode(44100 * 3600, 44100), "60:00.000");
 }
+
+#[test]
+fn presets_and_dither_flags() {
+    let tmp = tempfile::tempdir().unwrap();
+    let proj = tmp.path().join("demo.tekwave");
+    assert_eq!(run(&s(&["demo", proj.to_str().unwrap()]), LINKED_CRATES).0, 0);
+    let p = proj.to_str().unwrap();
+    // master16: WAV 16-bit, peak -1 dB, shaped dither; the .wav name alone would have meant 24-bit.
+    let m = tmp.path().join("m.wav");
+    let (code, out) = run(&s(&["render", p, "-o", m.to_str().unwrap(), "--preset", "master16"]), LINKED_CRATES);
+    assert_eq!(code, 0, "{out}");
+    let bytes = std::fs::read(&m).unwrap();
+    assert_eq!(u16::from_le_bytes([bytes[34], bytes[35]]), 16, "16-bit");
+    let b = tekwave_io::decode_file(&m).unwrap();
+    assert!((20.0 * (b.peak() as f64).log10() + 1.0).abs() < 0.01, "peak -1 dB");
+    // Same with TPDF: same level, different noise, so different bytes.
+    let t = tmp.path().join("t.wav");
+    assert_eq!(run(&s(&["render", p, "-o", t.to_str().unwrap(), "--preset", "master16", "--dither", "tpdf"]), LINKED_CRATES).0, 0);
+    assert_ne!(std::fs::read(&t).unwrap(), bytes);
+    // --format beats the preset's format.
+    let f = tmp.path().join("f.flac");
+    assert_eq!(run(&s(&["render", p, "-o", f.to_str().unwrap(), "--preset", "master16", "--format", "flac24"]), LINKED_CRATES).0, 0);
+    assert!(f.is_file());
+    let (code, out) = run(&s(&["render", p, "-o", "x.wav", "--preset", "loud"]), LINKED_CRATES);
+    assert_ne!(code, 0);
+    assert!(out.contains("unknown preset"), "{out}");
+    let (code, out) = run(&s(&["render", p, "-o", "x.wav", "--dither", "fancy"]), LINKED_CRATES);
+    assert_ne!(code, 0);
+    assert!(out.contains("unknown dither"), "{out}");
+}
+
+#[test]
+fn every_preset_is_consistent() {
+    use tekwave_cli::render::{preset, PRESETS};
+    let mut ids = std::collections::HashSet::new();
+    for p in PRESETS {
+        assert!(ids.insert(p.id), "duplicate id {}", p.id);
+        assert_eq!(preset(p.id), Some(p));
+        assert_eq!(tekwave_io::ExportFormat::parse(p.format.id()), Some(p.format));
+        assert!(!(p.lufs.is_some() && p.peak_db.is_some()), "{}: one level target at most", p.id);
+        if let Some(l) = p.lufs {
+            assert!((-40.0..=-5.0).contains(&l), "{}", p.id);
+        }
+        assert!(!p.note.is_empty() && !p.label.is_empty());
+    }
+}

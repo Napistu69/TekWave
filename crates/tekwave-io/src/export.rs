@@ -86,12 +86,17 @@ impl ExportFormat {
 /// Write audio to path in the chosen format. Built-in formats are written atomically; the
 /// FFmpeg formats need ffmpeg (from crate::ffmpeg::find).
 pub fn export(audio: &AudioBuffer, path: &Path, format: ExportFormat, ffmpeg: Option<&crate::ffmpeg::Ffmpeg>) -> Result<()> {
+    export_with(audio, path, format, ffmpeg, Dither::Tpdf)
+}
+
+/// export with a chosen dither for the 16- and 24-bit formats (float and FFmpeg formats ignore it).
+pub fn export_with(audio: &AudioBuffer, path: &Path, format: ExportFormat, ffmpeg: Option<&crate::ffmpeg::Ffmpeg>, dither: Dither) -> Result<()> {
     match format {
-        ExportFormat::Wav16 => atomic_write(path, &wav_bytes(audio, 16, false)?).map_err(|e| e.to_string()),
-        ExportFormat::Wav24 => atomic_write(path, &wav_bytes(audio, 24, false)?).map_err(|e| e.to_string()),
+        ExportFormat::Wav16 => atomic_write(path, &wav_bytes_with(audio, 16, dither)?).map_err(|e| e.to_string()),
+        ExportFormat::Wav24 => atomic_write(path, &wav_bytes_with(audio, 24, dither)?).map_err(|e| e.to_string()),
         ExportFormat::Wav32f => atomic_write(path, &wav_bytes(audio, 32, true)?).map_err(|e| e.to_string()),
-        ExportFormat::Flac16 => atomic_write(path, &flac_bytes(audio, 16)?).map_err(|e| e.to_string()),
-        ExportFormat::Flac24 => atomic_write(path, &flac_bytes(audio, 24)?).map_err(|e| e.to_string()),
+        ExportFormat::Flac16 => atomic_write(path, &flac_bytes_with(audio, 16, dither)?).map_err(|e| e.to_string()),
+        ExportFormat::Flac24 => atomic_write(path, &flac_bytes_with(audio, 24, dither)?).map_err(|e| e.to_string()),
         _ => {
             let ff = ffmpeg.ok_or("This format needs FFmpeg. Install FFmpeg or set its path in Settings, or export WAV or FLAC.")?;
             let tmp_wav = temp_beside(path, "wav");
@@ -109,10 +114,39 @@ pub(crate) fn temp_beside(path: &Path, ext: &str) -> PathBuf {
     dir.join(format!(".{stem}.tekwave-tmp-{}.{ext}", std::process::id()))
 }
 
-/// Triangular (TPDF) dither noise of +/- 1 LSB, from a fixed-seed generator so exports are repeatable.
-struct Dither(u64);
+/// How float audio is rounded to 16 or 24 bits.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Dither {
+    /// Plain rounding (only for audio that is already on the integer grid).
+    None,
+    /// Triangular (TPDF) noise of +/- 1 LSB: the rounding error becomes steady, signal-free hiss.
+    #[default]
+    Tpdf,
+    /// TPDF with second-order error feedback, noise transfer (1 - z^-1)^2 (Lipshitz, Vanderkooy
+    /// and Wannamaker, JAES 1991): the hiss is pushed up toward the top of the band, where the
+    /// ear is least sensitive, and is much quieter in the low and middle range.
+    Shaped,
+}
 
 impl Dither {
+    pub const ALL: [Dither; 3] = [Dither::None, Dither::Tpdf, Dither::Shaped];
+    pub fn id(self) -> &'static str {
+        match self {
+            Dither::None => "none",
+            Dither::Tpdf => "tpdf",
+            Dither::Shaped => "shaped",
+        }
+    }
+    pub fn parse(s: &str) -> Option<Dither> {
+        let s = s.trim().to_ascii_lowercase();
+        Dither::ALL.into_iter().find(|d| d.id() == s)
+    }
+}
+
+/// Triangular (TPDF) dither noise of +/- 1 LSB, from a fixed-seed generator so exports are repeatable.
+struct Noise(u64);
+
+impl Noise {
     fn next_unit(&mut self) -> f64 {
         // xorshift64*
         self.0 ^= self.0 >> 12;
@@ -127,13 +161,51 @@ impl Dither {
 
 /// Float samples to integers with TPDF dither, clamped to full scale.
 pub fn to_int(samples: &[f32], bits: u16) -> Vec<i32> {
+    to_int_with(samples, bits, 1, Dither::Tpdf)
+}
+
+/// Interleaved float samples to integers with the chosen dither, clamped to full scale. Noise
+/// shaping keeps its error memory per channel.
+pub fn to_int_with(samples: &[f32], bits: u16, channels: u16, dither: Dither) -> Vec<i32> {
     let max = ((1i64 << (bits - 1)) - 1) as f64;
     let min = -((1i64 << (bits - 1)) as f64);
-    let mut d = Dither(0x9E3779B97F4A7C15);
-    samples.iter().map(|&s| (s as f64 * max + d.tpdf()).round().clamp(min, max) as i32).collect()
+    let ch = channels.max(1) as usize;
+    let mut d = Noise(0x9E3779B97F4A7C15);
+    let mut err = vec![[0.0f64; 2]; ch];
+    samples
+        .iter()
+        .enumerate()
+        .map(|(i, &s)| {
+            let x = s as f64 * max;
+            match dither {
+                Dither::None => x.round().clamp(min, max) as i32,
+                Dither::Tpdf => (x + d.tpdf()).round().clamp(min, max) as i32,
+                Dither::Shaped => {
+                    let e = &mut err[i % ch];
+                    let v = x - (2.0 * e[0] - e[1]);
+                    let q = (v + d.tpdf()).round().clamp(min, max);
+                    // Clipping makes a huge error; cap it so the loop settles instead of ringing.
+                    *e = [(q - v).clamp(-4.0, 4.0), e[0]];
+                    q as i32
+                }
+            }
+        })
+        .collect()
 }
 
 pub fn wav_bytes(audio: &AudioBuffer, bits: u16, float: bool) -> Result<Vec<u8>> {
+    if float {
+        write_wav(audio, bits, true, Dither::Tpdf)
+    } else {
+        wav_bytes_with(audio, bits, Dither::Tpdf)
+    }
+}
+
+pub fn wav_bytes_with(audio: &AudioBuffer, bits: u16, dither: Dither) -> Result<Vec<u8>> {
+    write_wav(audio, bits, false, dither)
+}
+
+fn write_wav(audio: &AudioBuffer, bits: u16, float: bool, dither: Dither) -> Result<Vec<u8>> {
     let spec = hound::WavSpec { channels: audio.channels, sample_rate: audio.rate, bits_per_sample: bits, sample_format: if float { hound::SampleFormat::Float } else { hound::SampleFormat::Int } };
     let mut cur = std::io::Cursor::new(Vec::with_capacity(audio.samples.len() * (bits as usize / 8) + 64));
     {
@@ -143,7 +215,7 @@ pub fn wav_bytes(audio: &AudioBuffer, bits: u16, float: bool) -> Result<Vec<u8>>
                 w.write_sample(s).map_err(|e| format!("WAV: {e}"))?;
             }
         } else {
-            for s in to_int(&audio.samples, bits) {
+            for s in to_int_with(&audio.samples, bits, audio.channels, dither) {
                 w.write_sample(s).map_err(|e| format!("WAV: {e}"))?;
             }
         }
@@ -153,9 +225,13 @@ pub fn wav_bytes(audio: &AudioBuffer, bits: u16, float: bool) -> Result<Vec<u8>>
 }
 
 pub fn flac_bytes(audio: &AudioBuffer, bits: u16) -> Result<Vec<u8>> {
+    flac_bytes_with(audio, bits, Dither::Tpdf)
+}
+
+pub fn flac_bytes_with(audio: &AudioBuffer, bits: u16, dither: Dither) -> Result<Vec<u8>> {
     use flacenc::component::BitRepr;
     use flacenc::error::Verify;
-    let ints = to_int(&audio.samples, bits);
+    let ints = to_int_with(&audio.samples, bits, audio.channels, dither);
     let config = flacenc::config::Encoder::default().into_verified().map_err(|e| format!("FLAC settings: {e:?}"))?;
     let source = flacenc::source::MemSource::from_samples(&ints, audio.channels as usize, bits as usize, audio.rate as usize);
     let stream = flacenc::encode_with_fixed_block_size(&config, source, config.block_size).map_err(|e| format!("FLAC: {e:?}"))?;
