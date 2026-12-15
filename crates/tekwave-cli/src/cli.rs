@@ -9,8 +9,8 @@ pub const HELP: &str = "TekWave command line (offline, no network)
 
 Usage:
   tekwave render <project> -o <out.wav|out.flac|...> [--format wav16|wav24|wav32f|flac16|flac24|mp3|opus|ogg|m4a]
-                 [--preset podcast|streaming|broadcast|master16|share|archive]
-                 [--lufs -16] [--peak -1] [--dither tpdf|shaped|none] [--start SECONDS] [--end SECONDS] [--ffmpeg PATH]
+                 [--preset podcast|streaming|broadcast|master16|share|audiobook|archive]
+                 [--lufs -16 | --rms -20 | --peak -1] [--ceiling -1] [--dither tpdf|shaped|none] [--start SECONDS] [--end SECONDS] [--ffmpeg PATH]
   tekwave info <project>
   tekwave demo <new-folder.tekwave | new-file.tekwave.zip>
   tekwave diagnose [--ffmpeg PATH]
@@ -19,6 +19,8 @@ Usage:
 <project> is a .tekwave folder, its project.json, or a .tekwave.zip file.
 --lufs sets integrated loudness (podcast -16, streaming -14, broadcast -23) with a -1 dBTP ceiling.
 --peak sets the highest sample in dBFS instead.
+--rms sets the plain RMS level in dBFS (audiobooks: ACX wants -23 to -18).
+--ceiling is the true-peak limit for --lufs and --rms (default -1).
 --preset picks format, level and dither in one go; --format, --lufs, --peak and --dither override it.
 --dither: tpdf (default), shaped (noise-shaped, quietest hiss for 16-bit) or none.";
 
@@ -50,7 +52,7 @@ fn flag(args: &[String], name: &str) -> Option<String> {
 }
 
 fn positional(args: &[String]) -> Vec<&String> {
-    let takes_value = ["-o", "--out", "--format", "--lufs", "--peak", "--start", "--end", "--ffmpeg", "--preset", "--dither"];
+    let takes_value = ["-o", "--out", "--format", "--lufs", "--peak", "--start", "--end", "--ffmpeg", "--preset", "--dither", "--rms", "--ceiling"];
     let mut out = Vec::new();
     let mut skip = false;
     for a in args {
@@ -78,7 +80,7 @@ fn render(args: &[String]) -> Result<String, String> {
     let project = positional(args).first().map(|s| PathBuf::from(s.as_str())).ok_or("render needs a project path")?;
     let out = flag(args, "-o").or_else(|| flag(args, "--out")).map(PathBuf::from).ok_or("render needs -o <output file>")?;
     let preset = match flag(args, "--preset") {
-        Some(id) => Some(crate::render::preset(&id).ok_or(format!("unknown preset \"{id}\" (podcast, streaming, broadcast, master16, share, archive)"))?),
+        Some(id) => Some(crate::render::preset(&id).ok_or(format!("unknown preset \"{id}\" (podcast, streaming, broadcast, master16, share, audiobook, archive)"))?),
         None => None,
     };
     let format = match (flag(args, "--format"), preset) {
@@ -91,11 +93,17 @@ fn render(args: &[String]) -> Result<String, String> {
         (None, Some(p)) => p.dither,
         (None, None) => Dither::Tpdf,
     };
-    let (given_lufs, given_peak) = (num(args, "--lufs")?, num(args, "--peak")?);
-    let (lufs, peak) = match (given_lufs, given_peak, preset) {
-        (None, None, Some(p)) => (p.lufs, p.peak_db),
-        _ => (given_lufs, given_peak),
+    let (given_lufs, given_rms, given_peak) = (num(args, "--lufs")?, num(args, "--rms")?, num(args, "--peak")?);
+    let (lufs, rms, peak, preset_ceiling) = match (given_lufs, given_rms, given_peak, preset) {
+        (None, None, None, Some(p)) => (p.lufs, p.rms_db, p.peak_db, p.ceiling_db),
+        _ => (given_lufs, given_rms, given_peak, None),
     };
+    if let Some(r) = rms {
+        if !(-60.0..=0.0).contains(&r) {
+            return Err("--rms should be between -60 and 0 dBFS (audiobooks -20)".into());
+        }
+    }
+    let ceiling = num(args, "--ceiling")?.or(preset_ceiling).map(|c| c.clamp(-30.0, 0.0));
     if let Some(l) = lufs {
         if !(-40.0..=-5.0).contains(&l) {
             return Err("--lufs should be between -40 and -5 (podcast -16, streaming -14, broadcast -23)".into());
@@ -114,19 +122,21 @@ fn render(args: &[String]) -> Result<String, String> {
         end: num(args, "--end")?.map(|v| (v.max(0.0) * rate) as u64),
         lufs,
         peak_db: peak,
+        rms_db: rms,
+        ceiling_db: ceiling,
         dither,
     };
     let assets = crate::session::load_audio(&s.project, &s.dir)?;
     let r = crate::render::export_mix(&s.project, &assets, &out, format, opts, ff.as_ref())?;
     let mut t = format!("Rendered {} of \"{}\" to {} ({}).", crate::timecode(r.frames, r.rate), s.project.name, out.display(), format.label());
     t.push_str(&format!("\nLoudness: {}", lufs_text(&r.before)));
-    if lufs.is_some() || peak.is_some() {
+    if lufs.is_some() || rms.is_some() || peak.is_some() {
         t.push_str(&format!(" -> {} (gain {:+.1} dB)", lufs_text(&r.after), r.gain_db));
         if r.peak_limited {
-            t.push_str(" (held back by the -1 dBTP peak ceiling)");
+            t.push_str(&format!(" (held back by the {:.0} dBTP peak ceiling)", ceiling.unwrap_or(-1.0)));
         }
     }
-    t.push_str(&format!(", true peak {:.1} dBTP", r.after.true_peak_db));
+    t.push_str(&format!(", true peak {:.1} dBTP, RMS {:.1} dB", r.after.true_peak_db, r.after.rms_db));
     if !r.skipped.is_empty() {
         t.push_str(&format!("\nSkipped: {}", r.skipped.join(", ")));
     }

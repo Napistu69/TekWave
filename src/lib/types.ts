@@ -71,13 +71,14 @@ export type ClipFx =
   | { kind: "invert" }
   | { kind: "truncate_silence"; threshold_db: number; min_ms: number; keep_ms: number; ripple?: boolean }
   | { kind: "denoise"; mix: number }
+  | { kind: "normalize_rms"; db: number }
   | { kind: "stretch"; tempo: number; semitones: number; ripple?: boolean }
   | { kind: "auto_duck"; control_track: string; duck_db: number; threshold_db: number; fade_down_ms: number; fade_up_ms: number; min_pause_ms: number };
 
-export interface Measurement { integratedLufs: number | null; samplePeakDb: number; truePeakDb: number }
-export interface ExportRequest { path: string; format: string; lufs?: number | null; peakDb?: number | null; start?: number | null; end?: number | null; dither?: Dither | null }
+export interface Measurement { integratedLufs: number | null; samplePeakDb: number; truePeakDb: number; rmsDb: number }
+export interface ExportRequest { path: string; format: string; lufs?: number | null; peakDb?: number | null; start?: number | null; end?: number | null; dither?: Dither | null; rmsDb?: number | null; ceilingDb?: number | null }
 export type Dither = "tpdf" | "shaped" | "none";
-export interface ExportPreset { id: string; label: string; format: string; lufs: number | null; peakDb: number | null; dither: Dither; note: string }
+export interface ExportPreset { id: string; label: string; format: string; lufs: number | null; peakDb: number | null; rmsDb: number | null; ceilingDb: number | null; dither: Dither; note: string }
 export interface ExportReport { path: string; format: string; seconds: number; before: Measurement; after: Measurement; gainDb: number; peakLimited: boolean; skipped: string[] }
 export interface FfmpegStatus { found: boolean; path: string | null; version: string | null; formats: string[] }
 export interface DeviceInfo { name: string; isDefault: boolean; channels: number; sampleRate: number }

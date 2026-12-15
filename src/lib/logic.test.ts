@@ -121,19 +121,20 @@ describe("shortcuts", () => {
 
 describe("export presets", () => {
   it("every Rust preset's level matches a loudness target in the window", () => {
-    const re = /ExportPreset \{ id: "(\w+)".*?lufs: (None|Some\((-?[\d.]+)\)), peak_db: (None|Some\((-?[\d.]+)\)), dither: Dither::(\w+)/g;
+    const opt = String.raw`(None|Some\((-?[\d.]+)\))`;
+    const re = new RegExp(String.raw`ExportPreset \{ id: "(\w+)".*?lufs: ${opt}, peak_db: ${opt}, rms_db: ${opt}, ceiling_db: ${opt}, dither: Dither::(\w+)`, "g");
     const found = [...presetsRs.matchAll(re)];
-    expect(found.length).toBe(6);
+    expect(found.length).toBe(7);
+    const n = (s: string | undefined) => (s !== undefined ? Number(s) : null);
     for (const m of found) {
-      const lufs = m[3] !== undefined ? Number(m[3]) : null;
-      const peakDb = m[5] !== undefined ? Number(m[5]) : null;
-      expect(targetFor({ lufs, peakDb }), m[1]).not.toBeNull();
-      expect(DITHERS.map((d) => d.id)).toContain(m[6].toLowerCase());
+      expect(targetFor({ lufs: n(m[3]), peakDb: n(m[5]), rmsDb: n(m[7]), ceilingDb: n(m[9]) }), m[1]).not.toBeNull();
+      expect(DITHERS.map((d) => d.id)).toContain(m[10].toLowerCase());
     }
   });
   it("matches targets and knows which formats dither", () => {
     expect(targetFor({ lufs: -16, peakDb: null })).toBe("-16");
     expect(targetFor({ lufs: null, peakDb: -1 })).toBe("peak");
+    expect(targetFor({ rmsDb: -20, ceilingDb: -3 })).toBe("rms-20");
     expect(targetFor({ lufs: -9, peakDb: null })).toBeNull();
     expect(LOUDNESS_TARGETS[0].id).toBe("none");
     expect(usesDither("wav16") && usesDither("flac24")).toBe(true);

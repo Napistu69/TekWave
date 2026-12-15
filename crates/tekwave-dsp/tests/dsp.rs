@@ -248,3 +248,23 @@ fn linear_resampler_is_exact_and_keeps_pitch() {
     assert!((1995..=2005).contains(&zc), "zero crossings {zc}");
     assert!(LinearResampler::new(48000, 48000).is_passthrough());
 }
+
+#[test]
+fn rms_level_and_rms_normalize() {
+    use tekwave_dsp::loudness::{gain_for, measure, normalize, rms_db, Target};
+    // A sine of amplitude A has RMS A / sqrt(2): 0.5 -> -9.03 dB.
+    let a = tekwave_core::audio::sine(48000, 2, 997.0, 0.5, 48000);
+    let want = 20.0 * (0.5f64 / 2f64.sqrt()).log10();
+    assert!((rms_db(&a) - want).abs() < 0.01, "{}", rms_db(&a));
+    assert!((measure(&a).rms_db - want).abs() < 0.01);
+    let mut b = a.clone();
+    let r = normalize(&mut b, Target::Rms { db: -20.0, ceiling_db: Some(-3.0) }).unwrap();
+    assert!(!r.peak_limited);
+    assert!((rms_db(&b) + 20.0).abs() < 0.01, "{}", rms_db(&b));
+    // Asking for -5 dB RMS would put the peak at +4 dB: the -3 dBTP ceiling holds it back.
+    let m = measure(&a);
+    let (g, limited) = gain_for(&m, Target::Rms { db: -5.0, ceiling_db: Some(-3.0) }).unwrap();
+    assert!(limited && (m.true_peak_db + g + 3.0).abs() < 1e-9);
+    assert_eq!(rms_db(&tekwave_core::audio::AudioBuffer::new(48000, 1, vec![0.0; 100])), -120.0);
+    assert!(gain_for(&measure(&tekwave_core::audio::AudioBuffer::new(48000, 1, vec![0.0; 4800])), Target::Rms { db: -20.0, ceiling_db: None }).is_none());
+}

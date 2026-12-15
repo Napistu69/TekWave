@@ -17,6 +17,10 @@ pub struct RenderOptions {
     pub lufs: Option<f64>,
     /// Peak target in dBFS (used when no LUFS target is given).
     pub peak_db: Option<f64>,
+    /// Plain RMS target in dBFS (used when no LUFS target is given; beats peak).
+    pub rms_db: Option<f64>,
+    /// True-peak ceiling for LUFS and RMS targets (default -1 dBTP).
+    pub ceiling_db: Option<f64>,
     /// Rounding for 16/24-bit files (TPDF unless chosen otherwise).
     pub dither: Dither,
 }
@@ -29,17 +33,20 @@ pub struct ExportPreset {
     pub format: ExportFormat,
     pub lufs: Option<f64>,
     pub peak_db: Option<f64>,
+    pub rms_db: Option<f64>,
+    pub ceiling_db: Option<f64>,
     pub dither: Dither,
     pub note: &'static str,
 }
 
-pub const PRESETS: [ExportPreset; 6] = [
-    ExportPreset { id: "podcast", label: "Podcast", format: ExportFormat::Mp3, lufs: Some(-16.0), peak_db: None, dither: Dither::Tpdf, note: "MP3 at -16 LUFS, peaks under -1 dB (Apple Podcasts, Spotify). Needs FFmpeg." },
-    ExportPreset { id: "streaming", label: "Music streaming", format: ExportFormat::Wav24, lufs: Some(-14.0), peak_db: None, dither: Dither::Tpdf, note: "WAV 24-bit at -14 LUFS, the level most streaming services play at." },
-    ExportPreset { id: "broadcast", label: "Broadcast (EBU R128)", format: ExportFormat::Wav24, lufs: Some(-23.0), peak_db: None, dither: Dither::Tpdf, note: "WAV 24-bit at -23 LUFS for radio and TV." },
-    ExportPreset { id: "master16", label: "16-bit master", format: ExportFormat::Wav16, lufs: None, peak_db: Some(-1.0), dither: Dither::Shaped, note: "WAV 16-bit, peaks at -1 dB, noise-shaped dither for the quietest hiss. Keeps the project's sample rate." },
-    ExportPreset { id: "share", label: "Lossless share", format: ExportFormat::Flac16, lufs: Some(-14.0), peak_db: None, dither: Dither::Shaped, note: "FLAC 16-bit at -14 LUFS: small files, no quality loss you can hear." },
-    ExportPreset { id: "archive", label: "Archive", format: ExportFormat::Wav32f, lufs: None, peak_db: None, dither: Dither::None, note: "WAV 32-bit float, exactly as mixed. Nothing rounded, nothing changed." },
+pub const PRESETS: [ExportPreset; 7] = [
+    ExportPreset { id: "podcast", label: "Podcast", format: ExportFormat::Mp3, lufs: Some(-16.0), peak_db: None, rms_db: None, ceiling_db: None, dither: Dither::Tpdf, note: "MP3 at -16 LUFS, peaks under -1 dB (Apple Podcasts, Spotify). Needs FFmpeg." },
+    ExportPreset { id: "streaming", label: "Music streaming", format: ExportFormat::Wav24, lufs: Some(-14.0), peak_db: None, rms_db: None, ceiling_db: None, dither: Dither::Tpdf, note: "WAV 24-bit at -14 LUFS, the level most streaming services play at." },
+    ExportPreset { id: "broadcast", label: "Broadcast (EBU R128)", format: ExportFormat::Wav24, lufs: Some(-23.0), peak_db: None, rms_db: None, ceiling_db: None, dither: Dither::Tpdf, note: "WAV 24-bit at -23 LUFS for radio and TV." },
+    ExportPreset { id: "master16", label: "16-bit master", format: ExportFormat::Wav16, lufs: None, peak_db: Some(-1.0), rms_db: None, ceiling_db: None, dither: Dither::Shaped, note: "WAV 16-bit, peaks at -1 dB, noise-shaped dither for the quietest hiss. Keeps the project's sample rate." },
+    ExportPreset { id: "share", label: "Lossless share", format: ExportFormat::Flac16, lufs: Some(-14.0), peak_db: None, rms_db: None, ceiling_db: None, dither: Dither::Shaped, note: "FLAC 16-bit at -14 LUFS: small files, no quality loss you can hear." },
+    ExportPreset { id: "audiobook", label: "Audiobook (ACX)", format: ExportFormat::Mp3, lufs: None, peak_db: None, rms_db: Some(-20.0), ceiling_db: Some(-3.0), dither: Dither::Tpdf, note: "MP3 at -20 dB RMS with peaks under -3 dB, inside Audible/ACX limits (-23 to -18 dB RMS). Needs FFmpeg." },
+    ExportPreset { id: "archive", label: "Archive", format: ExportFormat::Wav32f, lufs: None, peak_db: None, rms_db: None, ceiling_db: None, dither: Dither::None, note: "WAV 32-bit float, exactly as mixed. Nothing rounded, nothing changed." },
 ];
 
 pub fn preset(id: &str) -> Option<ExportPreset> {
@@ -67,9 +74,11 @@ pub fn mixdown(p: &Project, assets: &HashMap<String, Arc<AudioBuffer>>, opts: Re
     }
     let (mut audio, _) = render_range(&mut g, start, end);
     let before = loudness::measure(&audio);
-    let target = match (opts.lufs, opts.peak_db) {
-        (Some(l), _) => Some(Target::Lufs { lufs: l, ceiling_db: Some(-1.0) }),
-        (None, Some(db)) => Some(Target::Peak { db }),
+    let ceiling_db = Some(opts.ceiling_db.unwrap_or(-1.0));
+    let target = match (opts.lufs, opts.rms_db, opts.peak_db) {
+        (Some(l), _, _) => Some(Target::Lufs { lufs: l, ceiling_db }),
+        (None, Some(db), _) => Some(Target::Rms { db, ceiling_db }),
+        (None, None, Some(db)) => Some(Target::Peak { db }),
         _ => None,
     };
     let (gain_db, limited) = match target {

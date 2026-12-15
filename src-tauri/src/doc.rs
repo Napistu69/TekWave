@@ -325,6 +325,18 @@ impl Doc {
                         continue;
                     }
                 },
+                ClipFx::NormalizeRms { db } => match loudness::normalize(&mut part, Target::Rms { db: *db, ceiling_db: Some(-1.0) }) {
+                    Some(r) => {
+                        if r.peak_limited {
+                            notes.push(format!("{} was held back by the -1 dBTP peak ceiling", c.name));
+                        }
+                        format!("RMS {db:.0} dB")
+                    }
+                    None => {
+                        notes.push(format!("{} is silent", c.name));
+                        continue;
+                    }
+                },
                 ClipFx::Fade { edge, len, curve } => {
                     let n = (*len).min(c.len) as usize;
                     if n == 0 {
@@ -426,6 +438,8 @@ pub enum ClipFx {
     Gain { db: f32 },
     NormalizePeak { db: f32 },
     NormalizeLufs { lufs: f64 },
+    /// Plain RMS level (dBFS) with a -1 dBTP ceiling.
+    NormalizeRms { db: f64 },
     Eq { params: tekwave_core::project::Eq3 },
     /// Bake a fade into the audio (the timeline's fade handles stay non-destructive).
     Fade { edge: Edge, len: u64, #[serde(default)] curve: Curve },
@@ -462,6 +476,7 @@ impl ClipFx {
             ClipFx::Gain { .. } => "Apply gain",
             ClipFx::NormalizePeak { .. } => "Peak normalize",
             ClipFx::NormalizeLufs { .. } => "Loudness normalize",
+            ClipFx::NormalizeRms { .. } => "RMS normalize",
             ClipFx::Eq { .. } => "Apply EQ",
             ClipFx::Fade { .. } => "Bake fade",
             ClipFx::RemoveDc => "Remove DC",

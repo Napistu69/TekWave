@@ -102,6 +102,10 @@ pub struct ExportRequest {
     pub end: Option<u64>,
     /// tpdf (default), shaped or none; used for 16- and 24-bit files.
     pub dither: Option<String>,
+    /// Plain RMS target (dBFS), used when lufs is not set.
+    pub rms_db: Option<f64>,
+    /// True-peak ceiling for LUFS/RMS targets (default -1).
+    pub ceiling_db: Option<f64>,
 }
 
 /// An export preset as the window sees it.
@@ -113,6 +117,8 @@ pub struct PresetView {
     pub format: String,
     pub lufs: Option<f64>,
     pub peak_db: Option<f64>,
+    pub rms_db: Option<f64>,
+    pub ceiling_db: Option<f64>,
     pub dither: String,
     pub note: String,
 }
@@ -120,7 +126,7 @@ pub struct PresetView {
 pub fn export_preset_views() -> Vec<PresetView> {
     tekwave_cli::render::PRESETS
         .iter()
-        .map(|p| PresetView { id: p.id.into(), label: p.label.into(), format: p.format.id().into(), lufs: p.lufs, peak_db: p.peak_db, dither: p.dither.id().into(), note: p.note.into() })
+        .map(|p| PresetView { id: p.id.into(), label: p.label.into(), format: p.format.id().into(), lufs: p.lufs, peak_db: p.peak_db, rms_db: p.rms_db, ceiling_db: p.ceiling_db, dither: p.dither.id().into(), note: p.note.into() })
         .collect()
 }
 
@@ -356,6 +362,11 @@ impl AppState {
                 return Err("Pick a loudness target between -40 and -5 LUFS.".into());
             }
         }
+        if let Some(r) = req.rms_db {
+            if !(-60.0..=0.0).contains(&r) {
+                return Err("Pick an RMS target between -60 and 0 dB.".into());
+            }
+        }
         let (project, audio) = {
             let d = lock(&self.doc)?;
             (d.project.clone(), d.audio.clone())
@@ -364,7 +375,7 @@ impl AppState {
             Some(d) => tekwave_io::Dither::parse(d).ok_or_else(|| format!("Unknown dither \"{d}\"."))?,
             None => tekwave_io::Dither::Tpdf,
         };
-        let opts = RenderOptions { start: req.start, end: req.end, lufs: req.lufs, peak_db: req.peak_db.map(|p| p.clamp(-30.0, 0.0)), dither };
+        let opts = RenderOptions { start: req.start, end: req.end, lufs: req.lufs, peak_db: req.peak_db.map(|p| p.clamp(-30.0, 0.0)), rms_db: req.rms_db, ceiling_db: req.ceiling_db.map(|c| c.clamp(-30.0, 0.0)), dither };
         let r = render::export_mix(&project, &audio, &path, format, opts, ff.as_ref())?;
         Ok(ExportReport {
             path: path.display().to_string(),

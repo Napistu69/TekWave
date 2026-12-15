@@ -76,6 +76,7 @@ fn window_json_shapes_deserialize() {
         (json!({"kind": "remove_dc"}), ClipFx::RemoveDc),
         (json!({"kind": "invert"}), ClipFx::Invert),
         (json!({"kind": "denoise", "mix": 0.5}), ClipFx::Denoise { mix: 0.5 }),
+        (json!({"kind": "normalize_rms", "db": -20.0}), ClipFx::NormalizeRms { db: -20.0 }),
         (json!({"kind": "stretch", "tempo": 1.25, "semitones": -2.0}), ClipFx::Stretch { tempo: 1.25, semitones: -2.0, ripple: true }),
         (
             json!({"kind": "auto_duck", "control_track": "t2", "duck_db": -12.0, "threshold_db": -30.0, "fade_down_ms": 500.0, "fade_up_ms": 500.0, "min_pause_ms": 1000.0}),

@@ -151,3 +151,27 @@ fn every_preset_is_consistent() {
         assert!(!p.note.is_empty() && !p.label.is_empty());
     }
 }
+
+#[test]
+fn rms_target_with_ceiling() {
+    let tmp = tempfile::tempdir().unwrap();
+    let proj = tmp.path().join("demo.tekwave");
+    assert_eq!(run(&s(&["demo", proj.to_str().unwrap()]), LINKED_CRATES).0, 0);
+    let out = tmp.path().join("r.wav");
+    let (code, text) = run(&s(&["render", proj.to_str().unwrap(), "-o", out.to_str().unwrap(), "--format", "wav32f", "--rms", "-20", "--ceiling", "-3"]), LINKED_CRATES);
+    assert_eq!(code, 0, "{text}");
+    let b = tekwave_io::decode_file(&out).unwrap();
+    let m = tekwave_dsp::loudness::measure(&b);
+    // Either exactly -20 dB RMS, or held by the -3 dBTP ceiling (then it says so).
+    if text.contains("held back") {
+        assert!((m.true_peak_db + 3.0).abs() < 0.05, "{text}");
+        assert!(text.contains("-3 dBTP"));
+    } else {
+        assert!((m.rms_db + 20.0).abs() < 0.01, "{}", m.rms_db);
+        assert!(m.true_peak_db <= -2.95);
+    }
+    assert!(text.contains("RMS"), "{text}");
+    let (code, text) = run(&s(&["render", proj.to_str().unwrap(), "-o", "x.wav", "--rms", "5"]), LINKED_CRATES);
+    assert_ne!(code, 0);
+    assert!(text.contains("--rms"), "{text}");
+}

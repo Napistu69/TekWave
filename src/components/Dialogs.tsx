@@ -47,7 +47,7 @@ export function ExportModal({ name, ffmpeg, loop, onClose, onDone, onError }: {
     const t = LOUDNESS_TARGETS.find((x) => x.id === target)!;
     setBusy(true);
     try {
-      const r = await api.exportMixdown({ path, format, lufs: t.lufs, peakDb: t.peak, dither, start: range === "loop" ? loop.start : null, end: range === "loop" ? loop.end : null });
+      const r = await api.exportMixdown({ path, format, lufs: t.lufs, peakDb: t.peak, rmsDb: t.rms, ceilingDb: t.ceiling, dither, start: range === "loop" ? loop.start : null, end: range === "loop" ? loop.end : null });
       onDone(r);
     } catch (e) { onError(errText(e)); } finally { setBusy(false); }
   }
@@ -76,7 +76,7 @@ export function ExportModal({ name, ffmpeg, loop, onClose, onDone, onError }: {
       <select value={target} onChange={(e) => { setTarget(e.target.value); setPreset(""); }} aria-label="Loudness target">
         {LOUDNESS_TARGETS.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
       </select>
-      <p className="hint">LUFS targets also keep peaks under -1 dB so nothing distorts.</p>
+      <p className="hint">LUFS and RMS targets also keep peaks under a ceiling (-1 dB unless shown) so nothing distorts.</p>
       {usesDither(format) && (
         <>
           <h3>Dither</h3>

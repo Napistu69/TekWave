@@ -10,6 +10,7 @@ export const NORMALIZE_PRESETS: { label: string; hint: string; fx: ClipFx }[] = 
   { label: "-16 LUFS", hint: "Podcasts", fx: { kind: "normalize_lufs", lufs: -16 } },
   { label: "-14 LUFS", hint: "Streaming music", fx: { kind: "normalize_lufs", lufs: -14 } },
   { label: "-23 LUFS", hint: "Broadcast (EBU R128)", fx: { kind: "normalize_lufs", lufs: -23 } },
+  { label: "-20 dB RMS", hint: "Audiobooks (ACX wants -23 to -18 dB RMS)", fx: { kind: "normalize_rms", db: -20 } },
   { label: "-1 dBFS", hint: "Peak", fx: { kind: "normalize_peak", db: -1 } },
 ];
 

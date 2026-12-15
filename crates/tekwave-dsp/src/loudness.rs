@@ -11,6 +11,9 @@ pub struct Measurement {
     pub sample_peak_db: f64,
     /// Highest true (inter-sample) peak, in dBTP.
     pub true_peak_db: f64,
+    /// Plain RMS level of the whole programme, in dBFS (power averaged over channels, no
+    /// weighting or gating: the measure audiobook sites such as ACX ask for). -120 for silence.
+    pub rms_db: f64,
 }
 
 /// Named targets offered in the window.
@@ -48,13 +51,15 @@ pub enum Target {
     Lufs { lufs: f64, ceiling_db: Option<f64> },
     /// Highest sample at this level.
     Peak { db: f64 },
+    /// Plain RMS level, with an optional true-peak ceiling the gain will not push past.
+    Rms { db: f64, ceiling_db: Option<f64> },
 }
 
 pub fn measure(audio: &AudioBuffer) -> Measurement {
     let ch = audio.channels as u32;
     let mut m = match EbuR128::new(ch, audio.rate, Mode::I | Mode::TRUE_PEAK | Mode::SAMPLE_PEAK) {
         Ok(m) => m,
-        Err(_) => return Measurement { integrated_lufs: None, sample_peak_db: gain_to_db(audio.peak()) as f64, true_peak_db: gain_to_db(audio.peak()) as f64 },
+        Err(_) => return Measurement { integrated_lufs: None, sample_peak_db: gain_to_db(audio.peak()) as f64, true_peak_db: gain_to_db(audio.peak()) as f64, rms_db: rms_db(audio) },
     };
     // Feed in blocks so memory use stays flat for long programmes.
     let block = 48000 * audio.channels as usize;
@@ -65,7 +70,23 @@ pub fn measure(audio: &AudioBuffer) -> Measurement {
     let tp = (0..ch).filter_map(|c| m.true_peak(c).ok()).fold(0.0f64, f64::max);
     let sp = (0..ch).filter_map(|c| m.sample_peak(c).ok()).fold(0.0f64, f64::max);
     let to_db = |v: f64| if v > 1e-9 { 20.0 * v.log10() } else { -120.0 };
-    Measurement { integrated_lufs: lufs, sample_peak_db: to_db(sp), true_peak_db: to_db(tp) }
+    Measurement { integrated_lufs: lufs, sample_peak_db: to_db(sp), true_peak_db: to_db(tp), rms_db: rms_db(audio) }
+}
+
+/// RMS of every sample (all channels), in dBFS; -120 for silence or nothing.
+pub fn rms_db(audio: &AudioBuffer) -> f64 {
+    if audio.samples.is_empty() {
+        return -120.0;
+    }
+    let ms = audio.samples.iter().map(|&v| (v as f64) * (v as f64)).sum::<f64>() / audio.samples.len() as f64;
+    if ms > 1e-12 { 10.0 * ms.log10() } else { -120.0 }
+}
+
+fn capped(g: f64, peak: f64, ceiling_db: Option<f64>) -> (f64, bool) {
+    match ceiling_db {
+        Some(c) if g > c - peak => (c - peak, true),
+        _ => (g, false),
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -80,19 +101,8 @@ pub struct NormalizeReport {
 pub fn gain_for(m: &Measurement, target: Target) -> Option<(f64, bool)> {
     match target {
         Target::Peak { db } => (m.sample_peak_db > -119.0).then_some((db - m.sample_peak_db, false)),
-        Target::Lufs { lufs, ceiling_db } => {
-            let l = m.integrated_lufs?;
-            let mut g = lufs - l;
-            let mut limited = false;
-            if let Some(c) = ceiling_db {
-                let room = c - m.true_peak_db;
-                if g > room {
-                    g = room;
-                    limited = true;
-                }
-            }
-            Some((g, limited))
-        }
+        Target::Lufs { lufs, ceiling_db } => Some(capped(lufs - m.integrated_lufs?, m.true_peak_db, ceiling_db)),
+        Target::Rms { db, ceiling_db } => (m.rms_db > -119.0).then(|| capped(db - m.rms_db, m.true_peak_db, ceiling_db)),
     }
 }
 
