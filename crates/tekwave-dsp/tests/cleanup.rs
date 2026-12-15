@@ -12,32 +12,6 @@ impl Rng {
         ((self.0 >> 40) as f32 / (1u64 << 24) as f32) * 2.0 - 1.0
     }
 }
-/// A voice-like test sound: a 140 Hz pulse train through two resonances (vowel formants), with
-/// a slow syllable envelope.
-fn voice(rate: u32, secs: f32) -> Vec<f32> {
-    let n = (rate as f32 * secs) as usize;
-    let mut y = vec![0f32; n];
-    let (mut a1, mut a2) = ([0f64; 2], [0f64; 2]);
-    let reson = |f: f64, bw: f64| {
-        let r = (-std::f64::consts::PI * bw / rate as f64).exp();
-        (2.0 * r * (2.0 * std::f64::consts::PI * f / rate as f64).cos(), -r * r)
-    };
-    let (c1, c2) = (reson(700.0, 90.0), reson(1200.0, 110.0));
-    let period = (rate as f64 / 140.0) as usize;
-    for (i, v) in y.iter_mut().enumerate() {
-        let x = if i % period == 0 { 1.0 } else { 0.0 };
-        let s1 = x + c1.0 * a1[0] + c1.1 * a1[1];
-        a1 = [s1, a1[0]];
-        let s2 = s1 + c2.0 * a2[0] + c2.1 * a2[1];
-        a2 = [s2, a2[0]];
-        let env = (0.5 - 0.5 * (2.0 * std::f64::consts::PI * 3.0 * i as f64 / rate as f64).cos()) as f32;
-        *v = s2 as f32 * env;
-    }
-    let peak = y.iter().fold(0f32, |m, v| m.max(v.abs()));
-    y.iter_mut().for_each(|v| *v *= 0.5 / peak);
-    y
-}
-
 #[test]
 fn remove_dc_and_invert() {
     let rate = 48000;
@@ -74,28 +48,48 @@ fn truncate_silence_shortens_only_long_pauses() {
     assert_eq!(&a.samples[a.frames() - 24000 - 4800..], &x[x.len() - 24000 - 4800..], "the short pause and the last tone are untouched");
 }
 
-#[test]
-fn noise_reduction_cuts_steady_noise_keeps_length_and_timing() {
-    for rate in [44100u32, 48000, 96000] {
-        let mut rng = Rng(7);
-        let n = rate as usize * 3;
-        let noise: Vec<f32> = (0..n).map(|_| 0.03 * rng.next()).collect();
-        let a = AudioBuffer::new(rate, 1, noise.clone());
-        let out = denoise::denoise(&a, 1.0).unwrap();
-        assert_eq!(out.frames(), n, "same length at {rate} Hz");
-        let cut = 20.0 * (rms(&noise[rate as usize..]) / rms(&out.samples[rate as usize..])).log10();
-        println!("{rate} Hz: steady noise reduced by {cut:.1} dB");
-        assert!(cut > 6.0, "noise only reduced by {cut:.1} dB at {rate} Hz");
+/// A syllable-like test voice: 140 Hz pulses through two decaying resonances, in bursts with
+/// real gaps (60 percent on, 40 percent silent) so the noise left in the pauses can be measured.
+fn talk(rate: u32, secs: usize) -> Vec<f32> {
+    (0..rate as usize * secs)
+        .map(|i| {
+            let t = i as f32 / rate as f32;
+            let env = (0.5 - 0.5 * (6.2832 * 3.0 * t).cos()) * if (t * 1.3).fract() < 0.6 { 1.0 } else { 0.0 };
+            let p = (t * 140.0).fract();
+            env * 0.3 * ((p * 6.2832 * 5.0).sin() * (-p * 6.0).exp() + 0.5 * (p * 6.2832 * 8.5).sin() * (-p * 8.0).exp())
+        })
+        .collect()
+}
 
-        // Voice plus noise: the voice stays lined up with the original (no added delay).
-        let v = voice(rate, 3.0);
-        let mixed: Vec<f32> = v.iter().zip(&noise).map(|(a, b)| a + 0.3 * b).collect();
-        let out = denoise::denoise(&AudioBuffer::new(rate, 1, mixed), 1.0).unwrap();
-        let corr = |lag: i64| -> f64 { (rate as usize..2 * rate as usize).map(|i| v[i] as f64 * out.samples[(i as i64 + lag) as usize] as f64).sum() };
-        let best = (-40i64..=40).max_by(|a, b| corr(*a).total_cmp(&corr(*b))).unwrap();
-        println!("{rate} Hz: voice lag after denoise {best} samples");
-        assert!(best.abs() <= 1, "voice moved by {best} samples at {rate} Hz");
-        assert!(rms(&out.samples) > 0.3 * rms(&v), "the voice survives");
+/// Investigation (Dec 14, 2026): on noise alone, RNNoise's result swings from about 5 to 47 dB
+/// with the random seed at every sample rate (its voice detector decides how hard to cut), so a
+/// single noise-only run said nothing about 44.1 kHz. With speech present the result is steady:
+/// across 6 seeds, speech-to-noise improved 5.8 -> 13.0 dB at 44.1k, 13.2 at 48k, 13.6 at 96k,
+/// and noise in the pauses fell 18-19 dB (44.1k), 20-21 dB (48k), 22 dB (96k).
+#[test]
+fn noise_reduction_improves_speech_to_noise_at_every_rate_and_keeps_timing() {
+    for rate in [44100u32, 48000, 96000] {
+        let r = rate as usize;
+        let v = talk(rate, 4);
+        for seed in [7u64, 8, 9] {
+            let mut rng = Rng(seed);
+            let n: Vec<f32> = (0..4 * r).map(|_| 0.03 * rng.next()).collect();
+            let x: Vec<f32> = v.iter().zip(&n).map(|(a, b)| a + b).collect();
+            let out = denoise::denoise(&AudioBuffer::new(rate, 1, x), 1.0).unwrap();
+            assert_eq!(out.frames(), 4 * r, "same length at {rate} Hz");
+            let err: Vec<f32> = out.samples.iter().zip(&v).map(|(a, b)| a - b).collect();
+            let gain = 20.0 * (rms(&n[r..]) / rms(&err[r..])).log10();
+            let gaps: Vec<usize> = (r..4 * r).filter(|i| v[*i] == 0.0).collect();
+            let pick = |s: &[f32]| (gaps.iter().map(|i| (s[*i] as f64).powi(2)).sum::<f64>() / gaps.len() as f64).sqrt();
+            let gap_cut = 20.0 * (pick(&n) / pick(&out.samples)).log10();
+            println!("{rate} Hz seed {seed}: speech-to-noise +{gain:.1} dB, pauses -{gap_cut:.1} dB");
+            assert!(gain > 6.0, "{rate} Hz seed {seed}: only +{gain:.1} dB");
+            assert!(gap_cut > 15.0, "{rate} Hz seed {seed}: pauses only -{gap_cut:.1} dB");
+            // Timing: the voice is not shifted.
+            let corr = |lag: i64| -> f64 { (r..2 * r).map(|i| v[i] as f64 * out.samples[(i as i64 + lag) as usize] as f64).sum() };
+            let best = (-40i64..=40).max_by(|a, b| corr(*a).total_cmp(&corr(*b))).unwrap();
+            assert!(best.abs() <= 1, "voice moved by {best} samples at {rate} Hz");
+        }
     }
 }
 
