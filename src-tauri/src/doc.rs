@@ -313,6 +313,27 @@ impl Doc {
                     tekwave_dsp::ops::bake_fade(&mut part, *edge, n, *curve);
                     format!("fade {}", if *edge == Edge::In { "in" } else { "out" })
                 }
+                ClipFx::RemoveDc => {
+                    tekwave_dsp::ops::remove_dc(&mut part);
+                    "DC removed".to_string()
+                }
+                ClipFx::Invert => {
+                    tekwave_dsp::ops::invert(&mut part);
+                    "inverted".to_string()
+                }
+                ClipFx::TruncateSilence { threshold_db, min_ms, keep_ms } => {
+                    let removed = tekwave_dsp::ops::truncate_silence(&mut part, *threshold_db, *min_ms, *keep_ms);
+                    if removed == 0 {
+                        notes.push(format!("{} has no pause long enough to shorten", c.name));
+                        continue;
+                    }
+                    notes.push(format!("{} is {:.1} s shorter", c.name, removed as f64 / part.rate as f64));
+                    "pauses shortened".to_string()
+                }
+                ClipFx::Denoise { mix } => {
+                    part = tekwave_dsp::denoise::denoise(&part, *mix)?;
+                    "noise reduced".to_string()
+                }
                 ClipFx::Eq { params } => {
                     let mut f = tekwave_dsp::eq::Eq3Filter::new(part.rate, *params);
                     let ch = part.channels as usize;
@@ -349,6 +370,12 @@ pub enum ClipFx {
     Eq { params: tekwave_core::project::Eq3 },
     /// Bake a fade into the audio (the timeline's fade handles stay non-destructive).
     Fade { edge: Edge, len: u64, #[serde(default)] curve: Curve },
+    RemoveDc,
+    Invert,
+    /// Shorten pauses quieter than threshold_db and longer than min_ms down to keep_ms.
+    TruncateSilence { threshold_db: f32, min_ms: f32, keep_ms: f32 },
+    /// Speech noise reduction (RNNoise); mix 0 to 1.
+    Denoise { mix: f32 },
 }
 
 impl ClipFx {
@@ -361,6 +388,10 @@ impl ClipFx {
             ClipFx::NormalizeLufs { .. } => "Loudness normalize",
             ClipFx::Eq { .. } => "Apply EQ",
             ClipFx::Fade { .. } => "Bake fade",
+            ClipFx::RemoveDc => "Remove DC",
+            ClipFx::Invert => "Invert",
+            ClipFx::TruncateSilence { .. } => "Truncate silence",
+            ClipFx::Denoise { .. } => "Reduce noise",
         }
     }
 }

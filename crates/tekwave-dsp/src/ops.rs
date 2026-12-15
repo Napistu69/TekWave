@@ -59,3 +59,57 @@ pub fn bake_fade(audio: &mut AudioBuffer, edge: tekwave_core::project::Edge, len
         }
     }
 }
+
+/// Remove DC offset: subtract each channel's average.
+pub fn remove_dc(audio: &mut AudioBuffer) {
+    let ch = audio.channels as usize;
+    let frames = audio.frames();
+    if frames == 0 {
+        return;
+    }
+    for c in 0..ch {
+        let mean = audio.samples.iter().skip(c).step_by(ch).map(|v| *v as f64).sum::<f64>() / frames as f64;
+        audio.samples.iter_mut().skip(c).step_by(ch).for_each(|v| *v = (*v as f64 - mean) as f32);
+    }
+}
+
+/// Flip the polarity of every sample.
+pub fn invert(audio: &mut AudioBuffer) {
+    audio.samples.iter_mut().for_each(|v| *v = -*v);
+}
+
+/// Shorten every quiet stretch (all channels below threshold_db for at least min_ms) to keep_ms,
+/// keeping half of keep_ms at each end so the cut sits in the middle of the pause. Returns how
+/// many frames were removed.
+pub fn truncate_silence(audio: &mut AudioBuffer, threshold_db: f32, min_ms: f32, keep_ms: f32) -> usize {
+    let ch = audio.channels as usize;
+    let frames = audio.frames();
+    let thr = 10f32.powf(threshold_db / 20.0);
+    let ms = |x: f32| (x.max(0.0) / 1000.0 * audio.rate as f32).round() as usize;
+    let (min_len, keep) = (ms(min_ms).max(1), ms(keep_ms).min(ms(min_ms)));
+    let quiet = |f: usize| audio.samples[f * ch..(f + 1) * ch].iter().all(|v| v.abs() < thr);
+    let mut out = Vec::with_capacity(audio.samples.len());
+    let mut f = 0;
+    while f < frames {
+        if quiet(f) {
+            let start = f;
+            while f < frames && quiet(f) {
+                f += 1;
+            }
+            let len = f - start;
+            if len >= min_len {
+                let head = keep / 2;
+                out.extend_from_slice(&audio.samples[start * ch..(start + head) * ch]);
+                out.extend_from_slice(&audio.samples[(f - (keep - head)) * ch..f * ch]);
+            } else {
+                out.extend_from_slice(&audio.samples[start * ch..f * ch]);
+            }
+        } else {
+            out.extend_from_slice(&audio.samples[f * ch..(f + 1) * ch]);
+            f += 1;
+        }
+    }
+    let removed = frames - out.len() / ch.max(1);
+    audio.samples = out;
+    removed
+}

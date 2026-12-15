@@ -72,6 +72,14 @@ fn window_json_shapes_deserialize() {
     assert_eq!(fx, ClipFx::NormalizeLufs { lufs: -16.0 });
     let fx: ClipFx = serde_json::from_value(json!({"kind": "fade", "edge": "out", "len": 4800})).unwrap();
     assert!(matches!(fx, ClipFx::Fade { len: 4800, .. }));
+    for (j, want) in [
+        (json!({"kind": "remove_dc"}), ClipFx::RemoveDc),
+        (json!({"kind": "invert"}), ClipFx::Invert),
+        (json!({"kind": "denoise", "mix": 0.5}), ClipFx::Denoise { mix: 0.5 }),
+        (json!({"kind": "truncate_silence", "threshold_db": -50.0, "min_ms": 500.0, "keep_ms": 200.0}), ClipFx::TruncateSilence { threshold_db: -50.0, min_ms: 500.0, keep_ms: 200.0 }),
+    ] {
+        assert_eq!(serde_json::from_value::<ClipFx>(j).unwrap(), want);
+    }
     let req: ExportRequest = serde_json::from_value(json!({"path": "x.wav", "format": "wav24", "lufs": -16.0})).unwrap();
     assert_eq!(req.lufs, Some(-16.0));
     let d = tempfile::tempdir().unwrap();

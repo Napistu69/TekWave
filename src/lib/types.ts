@@ -66,7 +66,11 @@ export type ClipFx =
   | { kind: "normalize_peak"; db: number }
   | { kind: "normalize_lufs"; lufs: number }
   | { kind: "eq"; params: Eq3 }
-  | { kind: "fade"; edge: Edge; len: number; curve?: Curve };
+  | { kind: "fade"; edge: Edge; len: number; curve?: Curve }
+  | { kind: "remove_dc" }
+  | { kind: "invert" }
+  | { kind: "truncate_silence"; threshold_db: number; min_ms: number; keep_ms: number }
+  | { kind: "denoise"; mix: number };
 
 export interface Measurement { integratedLufs: number | null; samplePeakDb: number; truePeakDb: number }
 export interface ExportRequest { path: string; format: string; lufs?: number | null; peakDb?: number | null; start?: number | null; end?: number | null }
