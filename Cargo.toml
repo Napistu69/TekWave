@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/tekwave-core", "crates/tekwave-io", "crates/tekwave-dsp", "crates/tekwave-engine", "crates/tekwave-cli", "src-tauri"]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.2.1"
 edition = "2021"
 license = "MIT"
 authors = ["Napištu / TekTribe"]

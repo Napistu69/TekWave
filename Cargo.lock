@@ -4458,7 +4458,7 @@ dependencies = [
 
 [[package]]
 name = "tekwave"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -4478,7 +4478,7 @@ dependencies = [
 
 [[package]]
 name = "tekwave-cli"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "tekwave-core",
  "tekwave-dsp",
@@ -4489,7 +4489,7 @@ dependencies = [
 
 [[package]]
 name = "tekwave-core"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "blake3",
  "realfft",
@@ -4501,7 +4501,7 @@ dependencies = [
 
 [[package]]
 name = "tekwave-dsp"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "ebur128",
  "nnnoiseless",
@@ -4514,7 +4514,7 @@ dependencies = [
 
 [[package]]
 name = "tekwave-engine"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "cpal",
  "hound",
@@ -4528,7 +4528,7 @@ dependencies = [
 
 [[package]]
 name = "tekwave-io"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "aac-decoder",
  "alac",
