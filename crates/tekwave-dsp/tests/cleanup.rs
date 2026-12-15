@@ -54,9 +54,9 @@ fn talk(rate: u32, secs: usize) -> Vec<f32> {
     (0..rate as usize * secs)
         .map(|i| {
             let t = i as f32 / rate as f32;
-            let env = (0.5 - 0.5 * (6.2832 * 3.0 * t).cos()) * if (t * 1.3).fract() < 0.6 { 1.0 } else { 0.0 };
+            let env = (0.5 - 0.5 * (std::f32::consts::TAU * 3.0 * t).cos()) * if (t * 1.3).fract() < 0.6 { 1.0 } else { 0.0 };
             let p = (t * 140.0).fract();
-            env * 0.3 * ((p * 6.2832 * 5.0).sin() * (-p * 6.0).exp() + 0.5 * (p * 6.2832 * 8.5).sin() * (-p * 8.0).exp())
+            env * 0.3 * ((p * std::f32::consts::TAU * 5.0).sin() * (-p * 6.0).exp() + 0.5 * (p * std::f32::consts::TAU * 8.5).sin() * (-p * 8.0).exp())
         })
         .collect()
 }
