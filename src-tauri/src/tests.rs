@@ -301,37 +301,47 @@ fn types_ts_matches_what_rust_sends() {
     }
 }
 
-// The linked-crate list behind the "Offline build" self-check must name only crates built for
-// this target. Cargo.lock also lists crates for other platforms (reqwest and hyper come in
-// through tauri on mobile/Apple targets only), so the list must come from target-filtered metadata.
+// The linked-crate list behind the "Offline build" self-check must name only crates compiled
+// into the app for this target: not other platforms' crates (reqwest and hyper come in through
+// tauri on mobile/Apple targets only), and not build-time-only crates.
 include!("../linked_names.rs");
 
-fn metadata_for(target: &str) -> Vec<u8> {
+fn tree_for(target: &str, root: &str) -> String {
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
     let out = std::process::Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
-        .args(["metadata", "--format-version", "1", "--locked", "--offline", "--filter-platform", target, "--manifest-path"])
+        .args(tree_args(target, root))
+        .arg("--offline")
+        .arg("--manifest-path")
         .arg(&manifest)
         .output()
-        .expect("run cargo metadata");
-    assert!(out.status.success(), "cargo metadata failed for {target}: {}", String::from_utf8_lossy(&out.stderr));
-    out.stdout
+        .expect("run cargo tree");
+    assert!(out.status.success(), "cargo tree failed for {target}: {}", String::from_utf8_lossy(&out.stderr));
+    String::from_utf8(out.stdout).unwrap()
 }
 
 #[test]
-fn linked_crates_for_windows_and_linux_have_no_network_crates() {
+fn linked_crates_for_windows_and_linux_have_no_network_or_build_only_crates() {
     for target in ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"] {
-        let names = linked_names(&metadata_for(target), "tekwave").unwrap_or_else(|e| panic!("{target}: {e}"));
+        let names = linked_names(&tree_for(target, "tekwave"), "tekwave").unwrap_or_else(|e| panic!("{target}: {e}"));
         assert!(names.len() > 50, "{target}: linked crate list too short ({})", names.len());
-        assert!(names.iter().any(|n| n == "tauri"), "{target}: tauri missing");
-        assert!(names.iter().any(|n| n == "cpal"), "{target}: cpal missing");
-        for bad in tekwave_cli::diagnose::FORBIDDEN_CRATES {
+        for need in ["tauri", "tauri-utils", "cpal", "nnnoiseless"] {
+            assert!(names.iter().any(|n| n == need), "{target}: {need} missing");
+        }
+        for bad in tekwave_cli::diagnose::FORBIDDEN_CRATES.iter().chain(&["dom_query", "cssparser", "selectors", "dtoa-short", "serde_derive", "tauri-macros"]) {
             assert!(!names.iter().any(|n| n == bad), "{target}: {bad} must not be in the linked list");
         }
     }
 }
 
 #[test]
-fn built_linked_crate_list_matches_target_filtered_metadata() {
+fn linked_names_parses_cargo_tree_output() {
+    let t = "tekwave v0.1.0 (/x/src-tauri)\ntauri v2.13.0\nserde v1.0.230\ntauri v2.13.0\n\nwarning: something\n";
+    assert_eq!(linked_names(t, "tekwave").unwrap(), ["serde", "tauri", "tekwave"]);
+    assert!(linked_names("serde v1.0.0\n", "tekwave").is_err(), "root missing");
+}
+
+#[test]
+fn built_linked_crate_list_matches_cargo_tree() {
     let built: Vec<&str> = LINKED_CRATES.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
     assert!(built.len() > 50, "linked crate list is empty");
     // cfg! follows the target this test was built for.
@@ -343,8 +353,8 @@ fn built_linked_crate_list_matches_target_filtered_metadata() {
         ""
     };
     if !host.is_empty() {
-        let expected = linked_names(&metadata_for(host), "tekwave").unwrap();
-        assert_eq!(built, expected.iter().map(String::as_str).collect::<Vec<_>>(), "built linked-crates.txt differs from target-filtered metadata");
+        let expected = linked_names(&tree_for(host, "tekwave"), "tekwave").unwrap();
+        assert_eq!(built, expected.iter().map(String::as_str).collect::<Vec<_>>(), "built linked-crates.txt differs from cargo tree");
     }
     for bad in tekwave_cli::diagnose::FORBIDDEN_CRATES {
         assert!(!built.contains(&bad), "{bad} in built linked-crates.txt");

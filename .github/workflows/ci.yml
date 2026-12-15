@@ -42,13 +42,16 @@ jobs:
       - run: npm run build
       - name: License audit (npm and cargo)
         run: python scripts/license_audit.py
-      - name: Save target-filtered dependency list for the self-check
+      - name: Save the linked-crate lists (cargo tree) for the self-check
         shell: bash
         run: |
           host="$(rustc -vV | sed -n 's/^host: //p')"
-          cargo metadata --format-version 1 --locked --filter-platform "$host" > "$RUNNER_TEMP/tekwave-metadata.json"
-          echo "TEKWAVE_METADATA_JSON=$RUNNER_TEMP/tekwave-metadata.json" >> "$GITHUB_ENV"
-          echo "TEKWAVE_METADATA_TARGET=$host" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/tekwave-tree"
+          for root in tekwave tekwave-cli; do
+            cargo tree --locked -p "$root" --target "$host" -e normal,no-proc-macro --prefix none --format "{p}" > "$RUNNER_TEMP/tekwave-tree/$root.txt"
+          done
+          echo "TEKWAVE_TREE_DIR=$RUNNER_TEMP/tekwave-tree" >> "$GITHUB_ENV"
+          echo "TEKWAVE_TREE_TARGET=$host" >> "$GITHUB_ENV"
       - run: cargo test --workspace --locked
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: cargo deny check licenses
@@ -70,13 +73,16 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: npm ci
-      - name: Save target-filtered dependency list for the self-check
+      - name: Save the linked-crate lists (cargo tree) for the self-check
         shell: bash
         run: |
           host="$(rustc -vV | sed -n 's/^host: //p')"
-          cargo metadata --format-version 1 --locked --filter-platform "$host" > "$RUNNER_TEMP/tekwave-metadata.json"
-          echo "TEKWAVE_METADATA_JSON=$RUNNER_TEMP/tekwave-metadata.json" >> "$GITHUB_ENV"
-          echo "TEKWAVE_METADATA_TARGET=$host" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/tekwave-tree"
+          for root in tekwave tekwave-cli; do
+            cargo tree --locked -p "$root" --target "$host" -e normal,no-proc-macro --prefix none --format "{p}" > "$RUNNER_TEMP/tekwave-tree/$root.txt"
+          done
+          echo "TEKWAVE_TREE_DIR=$RUNNER_TEMP/tekwave-tree" >> "$GITHUB_ENV"
+          echo "TEKWAVE_TREE_TARGET=$host" >> "$GITHUB_ENV"
       - name: Build installer (NSIS)
         run: npx tauri build --bundles nsis
       - name: Build the command-line tool
