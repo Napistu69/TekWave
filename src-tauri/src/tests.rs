@@ -76,6 +76,10 @@ fn window_json_shapes_deserialize() {
         (json!({"kind": "remove_dc"}), ClipFx::RemoveDc),
         (json!({"kind": "invert"}), ClipFx::Invert),
         (json!({"kind": "denoise", "mix": 0.5}), ClipFx::Denoise { mix: 0.5 }),
+        (
+            json!({"kind": "auto_duck", "control_track": "t2", "duck_db": -12.0, "threshold_db": -30.0, "fade_down_ms": 500.0, "fade_up_ms": 500.0, "min_pause_ms": 1000.0}),
+            ClipFx::AutoDuck { control_track: "t2".into(), duck_db: -12.0, threshold_db: -30.0, fade_down_ms: 500.0, fade_up_ms: 500.0, min_pause_ms: 1000.0 },
+        ),
         (json!({"kind": "truncate_silence", "threshold_db": -50.0, "min_ms": 500.0, "keep_ms": 200.0}), ClipFx::TruncateSilence { threshold_db: -50.0, min_ms: 500.0, keep_ms: 200.0, ripple: true }),
         (json!({"kind": "truncate_silence", "threshold_db": -50.0, "min_ms": 500.0, "keep_ms": 200.0, "ripple": false}), ClipFx::TruncateSilence { threshold_db: -50.0, min_ms: 500.0, keep_ms: 200.0, ripple: false }),
     ] {
@@ -399,4 +403,39 @@ fn shorten_pauses_ripples_later_clips_on_the_same_track() {
         assert_eq!(back.clip(&c2).unwrap().pos, before.clip(&c2).unwrap().pos);
         assert_eq!(back.clip(&c1).unwrap().len, 96000);
     }
+}
+
+/// Auto duck through the app: music on one track drops by duck_db while the voice track talks,
+/// stays full elsewhere, the voice is untouched, and picking the same track is refused.
+#[test]
+fn auto_duck_lowers_music_under_the_voice_track() {
+    use tekwave_core::audio::AudioBuffer;
+    let d = tempfile::tempdir().unwrap();
+    let st = state(d.path());
+    st.new_project(None, Some(48000)).unwrap();
+    let m = d.path().join("music.wav");
+    tekwave_io::export(&AudioBuffer::new(48000, 2, vec![0.5; 2 * 6 * 48000]), &m, ExportFormat::Wav24, None).unwrap();
+    let v = d.path().join("voice.wav");
+    let talk: Vec<f32> = (0..48000).flat_map(|i| { let s = 0.3 * (i as f32 * 0.05).sin(); [s, s] }).collect();
+    tekwave_io::export(&AudioBuffer::new(48000, 2, talk), &v, ExportFormat::Wav24, None).unwrap();
+    let music = st.import_audio(std::slice::from_ref(&m), None, 0).unwrap();
+    let mc = music.clips[0].clone();
+    let voice = st.import_audio(std::slice::from_ref(&v), None, 2 * 48000).unwrap(); // talks 2-3 s
+    let vp = voice.view.project.clone();
+    let (vtrack, vasset) = { let c = vp.clip(&voice.clips[0]).unwrap(); (c.track.clone(), c.asset.clone()) };
+    let mtrack = vp.clip(&mc).unwrap().track.clone();
+    assert_ne!(vtrack, mtrack);
+    let fx = |track: &str| ClipFx::AutoDuck { control_track: track.into(), duck_db: -12.0, threshold_db: -30.0, fade_down_ms: 500.0, fade_up_ms: 500.0, min_pause_ms: 1000.0 };
+    assert!(st.apply_clip_dsp(std::slice::from_ref(&mc), &fx(&mtrack)).is_err(), "ducking under itself is refused");
+    let r = st.apply_clip_dsp(std::slice::from_ref(&mc), &fx(&vtrack)).unwrap();
+    let asset = r.view.project.clip(&mc).unwrap().asset.clone();
+    let pk = st.waveform_peaks(&asset, 0, 0, 6 * 48000, 60).unwrap(); // 0.1 s columns
+    let col = |i: usize| 20.0 * (pk[3 * i + 1] / 0.5).log10();
+    assert!(col(5).abs() < 0.01 && col(55).abs() < 0.01, "full level away from the talk");
+    assert!((col(25) + 12.0).abs() < 0.05, "-12 dB while the voice talks: {}", col(25));
+    // Ramp starts at 1.5 s and reaches -12 dB at 2.0 s.
+    // (The exact ramp shape is checked in tekwave-dsp's duck tests.)
+    assert!(col(14).abs() < 0.01 && col(17) < -1.0 && col(19) < col(17) && col(19) > -12.0, "ramps down over the half second before: {} {}", col(17), col(19));
+    let vpk = st.waveform_peaks(&vasset, 0, 0, 48000, 10).unwrap();
+    assert!((vpk[1] - 0.3).abs() < 0.01, "the voice is not changed");
 }

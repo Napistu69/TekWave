@@ -255,6 +255,24 @@ impl Doc {
     }
 
     /// Process selected clips into new audio files (the originals stay) and point the clips at them.
+    /// The mono sum of one track's clips (with clip gain) over [start, start + len) frames.
+    fn control_signal(&self, p: &Project, track: &str, start: u64, len: usize) -> Vec<f32> {
+        let mut out = vec![0f32; len];
+        for k in p.clips.iter().filter(|k| k.track == track) {
+            let Some(a) = self.audio.get(&k.asset) else { continue };
+            let (from, to) = (k.pos.max(start), k.end().min(start + len as u64));
+            let g = tekwave_core::audio::db_to_gain(k.gain_db) / a.channels.max(1) as f32;
+            for t in from..to {
+                let f = (k.src_start + t - k.pos) as usize;
+                if f < a.frames() {
+                    let s: f32 = (0..a.channels as usize).map(|ch| a.sample(f, ch)).sum();
+                    out[(t - start) as usize] += s * g;
+                }
+            }
+        }
+        out
+    }
+
     pub fn apply_clip_fx(&mut self, clips: &[String], fx: &ClipFx) -> CmdResult<String> {
         if clips.is_empty() {
             return Err("Select a clip first.".into());
@@ -322,6 +340,24 @@ impl Doc {
                 ClipFx::Invert => {
                     tekwave_dsp::ops::invert(&mut part);
                     "inverted".to_string()
+                }
+                ClipFx::AutoDuck { control_track, duck_db, threshold_db, fade_down_ms, fade_up_ms, min_pause_ms } => {
+                    if *control_track == c.track {
+                        return Err("Pick a different track as the voice to duck under.".into());
+                    }
+                    let control = self.control_signal(&after, control_track, c.pos, c.len as usize);
+                    let d = tekwave_dsp::duck::Duck {
+                        duck_db: *duck_db,
+                        threshold_db: *threshold_db,
+                        fade_down_ms: *fade_down_ms,
+                        fade_up_ms: *fade_up_ms,
+                        min_pause_ms: *min_pause_ms,
+                    };
+                    if tekwave_dsp::duck::auto_duck(&mut part, &control, &d) == 0 {
+                        notes.push(format!("{} has no talking under it to duck", c.name));
+                        continue;
+                    }
+                    format!("ducked {duck_db:.0} dB")
                 }
                 ClipFx::TruncateSilence { threshold_db, min_ms, keep_ms, ripple } => {
                     let removed = tekwave_dsp::ops::truncate_silence(&mut part, *threshold_db, *min_ms, *keep_ms);
@@ -391,6 +427,15 @@ pub enum ClipFx {
     TruncateSilence { threshold_db: f32, min_ms: f32, keep_ms: f32, #[serde(default = "yes")] ripple: bool },
     /// Speech noise reduction (RNNoise); mix 0 to 1.
     Denoise { mix: f32 },
+    /// Lower the selected clips wherever control_track (a voice) is talking.
+    AutoDuck {
+        control_track: String,
+        duck_db: f32,
+        threshold_db: f32,
+        fade_down_ms: f32,
+        fade_up_ms: f32,
+        min_pause_ms: f32,
+    },
 }
 
 fn yes() -> bool {
@@ -411,6 +456,7 @@ impl ClipFx {
             ClipFx::Invert => "Invert",
             ClipFx::TruncateSilence { .. } => "Truncate silence",
             ClipFx::Denoise { .. } => "Reduce noise",
+            ClipFx::AutoDuck { .. } => "Auto duck",
         }
     }
 }

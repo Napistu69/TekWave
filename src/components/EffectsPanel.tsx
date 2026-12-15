@@ -22,6 +22,9 @@ export function EffectsPanel({ p, selection, selTrack, ripple, presets, onEdit, 
   const clips = p.clips.filter((c) => selection.includes(c.id));
   const first = clips[0];
   const half = Math.round(p.sample_rate / 2);
+  const voices = p.tracks.filter((t) => !clips.some((c) => c.track === t.id));
+  const [voice, setVoice] = useState("");
+  const duckUnder = voices.find((t) => t.id === voice) ?? voices[0];
   return (
     <aside className="fx-panel glass">
       <section>
@@ -52,6 +55,17 @@ export function EffectsPanel({ p, selection, selTrack, ripple, presets, onEdit, 
               <button className="btn ghost small" title="Copy the clip right after itself (Ctrl+D)" onClick={() => onEdit({ op: "duplicate_clips", clips: clips.map((c) => c.id) })}><Copy className="icon" />Duplicate</button>
               <button className="btn ghost small danger" title={ripple ? "Delete and close the gap (Del)" : "Delete (Del). Shift+Del closes the gap."} onClick={() => onEdit({ op: "delete_clips", clips: clips.map((c) => c.id), ripple })}><Trash2 className="icon" />Delete</button>
             </div>
+            {duckUnder && (
+              <>
+                <h4>Auto duck</h4>
+                <div className="fx-grid">
+                  <select className="small" title="The track with the voice" value={duckUnder.id} onChange={(e) => setVoice(e.target.value)}>
+                    {voices.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                  </select>
+                  <button className="btn ghost small" title={"Lower this clip by 12 dB wherever " + duckUnder.name + " is talking, easing down over half a second (makes a new audio file)"} onClick={() => onFx({ kind: "auto_duck", control_track: duckUnder.id, duck_db: -12, threshold_db: -30, fade_down_ms: 500, fade_up_ms: 500, min_pause_ms: 1000 }, "Ducked under " + duckUnder.name)}>Duck under voice</button>
+                </div>
+              </>
+            )}
             <h4>Normalize</h4>
             <div className="fx-grid">
               {NORMALIZE_PRESETS.map((n) => <button key={n.label} className="btn ghost small" title={n.hint} onClick={() => onFx(n.fx, "Normalized to " + n.label)}>{n.label}</button>)}
