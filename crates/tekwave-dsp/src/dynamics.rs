@@ -3,6 +3,8 @@
 //! the smallest gain they applied in min_gain for a gain-reduction meter.
 use tekwave_core::fx::{Compressor, Gate};
 
+use crate::filters::{pass2, Section};
+
 fn coef(ms: f64, rate: f64) -> f64 {
     (-1.0 / (ms / 1000.0 * rate)).exp()
 }
@@ -143,6 +145,9 @@ pub struct CompressorProc {
     yl: f64,
     makeup: f64,
     delay: Delay,
+    hpf: Option<Section>,
+    /// Which of the mixer's key buffers drives the detector (set by MixGraph::build).
+    pub key: Option<usize>,
     pub min_gain: f64,
 }
 
@@ -159,6 +164,8 @@ impl CompressorProc {
             yl: 0.0,
             makeup: p.makeup(),
             delay: Delay::new((p.lookahead_ms / 1000.0 * r).round() as usize),
+            hpf: (p.sc_hpf_hz > 0.0).then(|| Section::new(pass2(true, r, p.sc_hpf_hz, std::f64::consts::FRAC_1_SQRT_2))),
+            key: None,
             min_gain: 1.0,
             p,
         }
@@ -170,15 +177,35 @@ impl CompressorProc {
         self.ms = 0.0;
         self.yl = 0.0;
         self.delay.reset();
+        if let Some(h) = &mut self.hpf {
+            h.reset();
+        }
+    }
+    /// The track id of the external sidechain, if any.
+    pub fn sidechain(&self) -> Option<&str> {
+        self.p.sidechain.as_deref()
     }
     /// Gain reduction (dB, 0 or more) the detector holds right now.
     pub fn reduction_db(&self) -> f64 {
         self.yl
     }
     pub fn process(&mut self, buf: &mut [f32]) {
+        self.process_keyed(buf, None);
+    }
+    /// Compress buf; the detector listens to key (interleaved stereo, at least buf's length)
+    /// when given, otherwise to buf itself. Either way through the sidechain filter if set.
+    pub fn process_keyed(&mut self, buf: &mut [f32], key: Option<&[f32]>) {
         let identity = self.p.ratio == 1.0 && self.makeup == 0.0;
-        for fr in buf.as_chunks_mut::<2>().0 {
-            let peak = (fr[0].abs().max(fr[1].abs())) as f64;
+        for (i, fr) in buf.as_chunks_mut::<2>().0.iter_mut().enumerate() {
+            let (mut l, mut r) = match key {
+                Some(k) => (k[2 * i] as f64, k[2 * i + 1] as f64),
+                None => (fr[0] as f64, fr[1] as f64),
+            };
+            if let Some(h) = &mut self.hpf {
+                l = h.tick(0, l);
+                r = h.tick(1, r);
+            }
+            let peak = l.abs().max(r.abs());
             let level = if self.rms_a > 0.0 {
                 self.ms = self.rms_a * self.ms + (1.0 - self.rms_a) * peak * peak;
                 db(self.ms.sqrt())

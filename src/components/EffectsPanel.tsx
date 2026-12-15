@@ -29,12 +29,12 @@ export function EffectsPanel({ p, selection, selTrack, ripple, presets, onEdit, 
     <aside className="fx-panel glass">
       <section>
         <h3><SlidersHorizontal className="icon" />Effects: {track ? track.name : "pick a track"}</h3>
-        {track ? <InsertChain target={track.id} inserts={track.inserts ?? []} master={false} presets={presets} onEdit={onEdit} /> : <p className="hint">Click a track to shape its sound.</p>}
+        {track ? <InsertChain target={track.id} inserts={track.inserts ?? []} master={false} presets={presets} tracks={p.tracks} onEdit={onEdit} /> : <p className="hint">Click a track to shape its sound.</p>}
       </section>
       <section>
         <h3><SlidersHorizontal className="icon" />Master</h3>
         <CommitSlider label="Gain" min={-24} max={12} step={0.5} value={p.master.gain_db} format={(x) => dbText(x)} resetTo={0} onCommit={(x) => onEdit({ op: "set_master_gain", gain_db: x })} />
-        <InsertChain target="master" inserts={p.master.inserts ?? []} master presets={presets} onEdit={onEdit} />
+        <InsertChain target="master" inserts={p.master.inserts ?? []} master presets={presets} tracks={p.tracks} onEdit={onEdit} />
       </section>
       <section>
         <h3><Wand2 className="icon" />Clip{clips.length > 1 ? "s (" + clips.length + ")" : ""}</h3>

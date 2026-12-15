@@ -118,6 +118,11 @@ impl Chain {
     }
     #[inline]
     pub fn process(&mut self, buf: &mut [f32]) {
+        self.process_keyed(buf, &[]);
+    }
+    /// Like process, with the mixer's sidechain key buffers for compressors that use one.
+    #[inline]
+    pub fn process_keyed(&mut self, buf: &mut [f32], keys: &[Vec<f32>]) {
         for s in self.slots.iter_mut() {
             match &mut s.proc {
                 Proc::Eq(e) => {
@@ -128,9 +133,19 @@ impl Chain {
                 // A bypassed limiter still delays, so timing never jumps.
                 Proc::Limiter(l) => l.process(buf),
                 Proc::Gate(g) => g.process(buf),
-                Proc::Compressor(c) => c.process(buf),
+                Proc::Compressor(c) => {
+                    let key = c.key.and_then(|k| keys.get(k)).map(|k| &k[..buf.len()]);
+                    c.process_keyed(buf, key)
+                }
             }
         }
+    }
+    /// Every compressor in the chain (for wiring sidechain keys).
+    pub fn compressors_mut(&mut self) -> impl Iterator<Item = &mut CompressorProc> {
+        self.slots.iter_mut().filter_map(|s| match &mut s.proc {
+            Proc::Compressor(c) => Some(c.as_mut()),
+            _ => None,
+        })
     }
     pub fn reset(&mut self) {
         for s in self.slots.iter_mut() {

@@ -407,11 +407,17 @@ pub struct Compressor {
     pub mix: f64,
     /// RMS window 1 to 100 ms; 0 = peak detector.
     pub rms_ms: f64,
+    /// Sidechain filter: a high-pass on what the detector hears (20 to 500 Hz; 0 = off), so
+    /// bass doesn't pump the whole mix. The audio itself is not filtered.
+    pub sc_hpf_hz: f64,
+    /// External sidechain: the id of another track whose sound drives the compressor (classic
+    /// ducking: music on this track, the key is the voice track). None = listen to itself.
+    pub sidechain: Option<String>,
 }
 
 impl Default for Compressor {
     fn default() -> Self {
-        Compressor { threshold_db: -18.0, ratio: 3.0, knee_db: 6.0, attack_ms: 10.0, release_ms: 150.0, makeup_db: 0.0, auto_makeup: false, lookahead_ms: 0.0, mix: 1.0, rms_ms: 0.0 }
+        Compressor { threshold_db: -18.0, ratio: 3.0, knee_db: 6.0, attack_ms: 10.0, release_ms: 150.0, makeup_db: 0.0, auto_makeup: false, lookahead_ms: 0.0, mix: 1.0, rms_ms: 0.0, sc_hpf_hz: 0.0, sidechain: None }
     }
 }
 
@@ -429,6 +435,11 @@ impl Compressor {
             lookahead_ms: fin(self.lookahead_ms, 0.0, 10.0, 0.0),
             mix: fin(self.mix, 0.0, 1.0, 1.0),
             rms_ms: if rms > 0.0 { rms.max(1.0) } else { 0.0 },
+            sc_hpf_hz: match fin(self.sc_hpf_hz, 0.0, 500.0, 0.0) {
+                f if f > 0.0 => f.max(20.0),
+                _ => 0.0,
+            },
+            sidechain: self.sidechain.clone().filter(|s| !s.is_empty()),
         }
     }
     /// Static curve: output level for an input level (both dB), with the quadratic soft knee.

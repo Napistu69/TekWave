@@ -108,7 +108,7 @@ fn processors_do_not_allocate() {
     let mut g = EqProc::graphic(&GraphicEq { mode: GraphicMode::ThirdOctave31, gains_db: vec![2.0; 31], range_db: 12.0, output_gain_db: -1.0 }, 44100);
     let mut l = LimiterProc::new(&Limiter { input_gain_db: 18.0, ..Limiter::default() }, 44100);
     let mut ga = GateProc::new(&Gate { threshold_db: -10.0, ..Gate::default() }, 44100);
-    let mut co = CompressorProc::new(&Compressor { lookahead_ms: 5.0, rms_ms: 20.0, ..Compressor::default() }, 44100);
+    let mut co = CompressorProc::new(&Compressor { lookahead_ms: 5.0, rms_ms: 20.0, sc_hpf_hz: 100.0, ..Compressor::default() }, 44100);
     let mut buf: Vec<f32> = (0..4096).map(|i| (i as f32 * 0.37).sin()).collect();
     WATCH.with(|w| w.set(true));
     for round in 0..50 {

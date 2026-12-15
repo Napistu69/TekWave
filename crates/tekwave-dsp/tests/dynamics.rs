@@ -167,3 +167,95 @@ fn gate_is_transparent_when_open_and_expander_follows_its_ratio() {
         assert!((got - want).abs() < 0.05, "expander {ratio}:1 gives {got:.3} dB, want {want}");
     }
 }
+
+fn tone(freq: f64, level_db: f64, frames: usize) -> Vec<f32> {
+    let a = 10f64.powf(level_db / 20.0);
+    (0..frames).flat_map(|i| { let v = (a * (std::f64::consts::TAU * freq * i as f64 / RATE as f64).sin()) as f32; [v, v] }).collect()
+}
+
+/// Steady-state gain reduction (dB) after a second of the signal.
+fn settled_reduction(c: &Compressor, x: &[f32], key: Option<&[f32]>) -> f64 {
+    let mut p = CompressorProc::new(c, RATE);
+    let mut y = x.to_vec();
+    p.process_keyed(&mut y, key);
+    p.reduction_db()
+}
+
+#[test]
+fn sidechain_filter_stops_bass_from_pumping_but_leaves_the_rest() {
+    let base = Compressor { threshold_db: -30.0, ratio: 4.0, knee_db: 0.0, attack_ms: 5.0, release_ms: 50.0, rms_ms: 20.0, ..Compressor::default() };
+    let filt = Compressor { sc_hpf_hz: 200.0, ..base.clone() };
+    let bass = tone(50.0, -10.0, RATE as usize);
+    let (plain, filtered) = (settled_reduction(&base, &bass, None), settled_reduction(&filt, &bass, None));
+    // RMS of a -10 dBFS-peak sine is -13 dB: 17 dB over, 4:1 -> 12.75 dB of reduction.
+    assert!((plain - 12.75).abs() < 0.5, "{plain}");
+    // A 2nd-order high-pass at 200 Hz takes 50 Hz down by 24 dB: -37 dB RMS, below threshold.
+    assert!(filtered < 0.01, "bass no longer drives it: {filtered}");
+    let mid = tone(2000.0, -10.0, RATE as usize);
+    let (a, b) = (settled_reduction(&base, &mid, None), settled_reduction(&filt, &mid, None));
+    assert!((a - b).abs() < 0.1, "2 kHz is heard the same: {a} vs {b}");
+    // The audio path itself is not filtered: with ratio 1 the bass comes out untouched.
+    let mut p = CompressorProc::new(&Compressor { ratio: 1.0, ..filt }, RATE);
+    let mut y = bass.clone();
+    p.process(&mut y);
+    assert_eq!(y, bass);
+}
+
+#[test]
+fn external_key_drives_the_gain_and_the_audio_is_only_scaled() {
+    let c = Compressor { threshold_db: -30.0, ratio: 4.0, knee_db: 0.0, attack_ms: 1.0, release_ms: 20.0, ..Compressor::default() };
+    let music = constant(-40.0, RATE as usize); // quiet: would never trigger by itself
+    let voice = constant(-10.0, RATE as usize);
+    assert!(settled_reduction(&c, &music, None) < 1e-9);
+    let r = settled_reduction(&c, &music, Some(&voice));
+    assert!((r - 15.0).abs() < 0.01, "20 dB over at 4:1 = 15 dB: {r}");
+    let mut p = CompressorProc::new(&c, RATE);
+    let mut y = music.clone();
+    p.process_keyed(&mut y, Some(&voice));
+    let got = db(y[y.len() - 1] as f64) - db(music[0] as f64);
+    assert!((got + 15.0).abs() < 0.01, "{got}");
+    assert!(settled_reduction(&c, &music, Some(&constant(-80.0, RATE as usize))) < 1e-9, "a silent key: no ducking");
+}
+
+/// Through the mixer: a compressor on the music keyed from a muted voice track ducks the music
+/// only while the voice clip plays.
+#[test]
+fn mixer_routes_another_tracks_sound_to_the_sidechain() {
+    use std::collections::HashMap;
+    use std::sync::Arc;
+    use tekwave_core::audio::AudioBuffer;
+    use tekwave_core::edit::Edit;
+    use tekwave_core::fx::Builtin;
+    use tekwave_core::history::History;
+    use tekwave_core::project::{Asset, Origin, Project};
+    use tekwave_dsp::mixer::{render_range, MixGraph};
+    let mut p = Project::new("S", RATE);
+    let mut h = History::new();
+    let track = |h: &mut History, p: &mut Project| h.apply(p, &Edit::AddTrack { name: None, index: None }).unwrap().created[0].clone();
+    let (music, voice) = (track(&mut h, &mut p), track(&mut h, &mut p));
+    for (id, frames) in [("m", 4 * RATE as u64), ("v", RATE as u64)] {
+        h.apply(&mut p, &Edit::AddAsset { id: id.into(), asset: Asset { file: format!("audio/{id}.wav"), hash: String::new(), rate: RATE, channels: 1, frames, origin: Origin::default(), unknown: Default::default() } }).unwrap();
+    }
+    h.apply(&mut p, &Edit::AddClip { track: music.clone(), asset: "m".into(), pos: 0, src_start: 0, len: None, name: None }).unwrap();
+    h.apply(&mut p, &Edit::AddClip { track: voice.clone(), asset: "v".into(), pos: 2 * RATE as u64, src_start: 0, len: None, name: None }).unwrap();
+    h.apply(&mut p, &Edit::SetTrack { track: voice.clone(), name: None, gain_db: None, pan: None, mute: Some(true), solo: None, arm: None, color: None, view: None }).unwrap();
+    let c = Compressor { threshold_db: -30.0, ratio: 4.0, knee_db: 0.0, attack_ms: 1.0, release_ms: 20.0, sidechain: Some(voice.clone()), ..Compressor::default() };
+    let fx = Builtin::Compressor(c);
+    h.apply(&mut p, &Edit::AddInsert { target: music.clone(), kind: fx.kind().into(), params: Some(fx.to_params()), index: None, preset_ref: None }).unwrap();
+    let mut assets = HashMap::new();
+    assets.insert("m".to_string(), Arc::new(AudioBuffer::new(RATE, 1, vec![0.01; 4 * RATE as usize]))); // -40 dB
+    assets.insert("v".to_string(), Arc::new(AudioBuffer::new(RATE, 1, vec![0.316_227_77; RATE as usize]))); // -10 dB
+    let (mut g, problems) = MixGraph::build(&p, &assets);
+    assert!(problems.is_empty(), "{problems:?}");
+    let (out, _) = render_range(&mut g, 0, 4 * RATE as u64);
+    let at = |s: f64| db(out.samples[2 * (s * RATE as f64) as usize] as f64 / 0.01);
+    assert!(at(1.5).abs() < 1e-3, "before the voice: untouched ({})", at(1.5));
+    assert!((at(2.8) + 15.0).abs() < 0.05, "under the voice: -15 dB ({})", at(2.8));
+    assert!(at(3.8).abs() < 0.01, "after the voice: back up ({})", at(3.8));
+    // A key track that no longer exists falls back to listening to itself, with a note.
+    let mut p2 = p.clone();
+    p2.tracks.retain(|t| t.id != voice);
+    p2.clips.retain(|c| c.track != voice);
+    let (_, problems) = MixGraph::build(&p2, &assets);
+    assert!(problems.iter().any(|s| s.contains("sidechain")), "{problems:?}");
+}

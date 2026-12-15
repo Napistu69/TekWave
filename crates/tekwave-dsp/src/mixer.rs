@@ -91,11 +91,15 @@ pub struct MixGraph {
     pub latency: usize,
     scratch: Vec<f32>,
     prime: Vec<f32>,
+    /// Sidechain keys: the raw clip sound of each track a compressor listens to (track index),
+    /// and a pre-allocated block buffer for each.
+    key_tracks: Vec<usize>,
+    keys: Vec<Vec<f32>>,
 }
 
 impl MixGraph {
     pub fn empty(rate: u32) -> MixGraph {
-        MixGraph { rate, tracks: Vec::new(), master_gain: 1.0, master_chain: Chain::default(), length: 0, latency: 0, scratch: vec![0.0; MAX_BLOCK * 2], prime: vec![0.0; MAX_BLOCK * 2] }
+        MixGraph { rate, tracks: Vec::new(), master_gain: 1.0, master_chain: Chain::default(), length: 0, latency: 0, scratch: vec![0.0; MAX_BLOCK * 2], prime: vec![0.0; MAX_BLOCK * 2], key_tracks: Vec::new(), keys: Vec::new() }
     }
 
     /// Build from a project and its decoded audio (asset id -> audio at the project rate).
@@ -134,6 +138,26 @@ impl MixGraph {
         let (mc, skipped) = Chain::build(&p.master.inserts, p.sample_rate);
         problems.extend(skipped.into_iter().map(|s| format!("effect {s} on the master is not built in; passed through")));
         g.master_chain = mc;
+        // External sidechains: give each keyed track one buffer and point its compressors at it.
+        let ids: Vec<String> = g.tracks.iter().map(|t| t.id.clone()).collect();
+        let mut key_tracks: Vec<usize> = Vec::new();
+        for chain in g.tracks.iter_mut().map(|t| &mut t.chain).chain(std::iter::once(&mut g.master_chain)) {
+            for c in chain.compressors_mut() {
+                let Some(name) = c.sidechain() else { continue };
+                match ids.iter().position(|id| id == name) {
+                    Some(ti) => {
+                        let k = key_tracks.iter().position(|&x| x == ti).unwrap_or_else(|| {
+                            key_tracks.push(ti);
+                            key_tracks.len() - 1
+                        });
+                        c.key = Some(k);
+                    }
+                    None => problems.push(format!("a compressor's sidechain track {name} is gone; it listens to itself")),
+                }
+            }
+        }
+        g.keys = vec![vec![0.0; MAX_BLOCK * 2]; key_tracks.len()];
+        g.key_tracks = key_tracks;
         // Delay compensation: pad every track up to the slowest track chain.
         let worst = g.tracks.iter().map(|t| t.chain.latency()).max().unwrap_or(0);
         for t in g.tracks.iter_mut() {
@@ -165,39 +189,20 @@ impl MixGraph {
     fn mix(&mut self, start: u64, out: &mut [f32]) -> BlockMeter {
         let n = out.len() / 2;
         out.fill(0.0);
-        let end = start + n as u64;
         let scratch = &mut self.scratch[..n * 2];
+        // Keys first (muted key tracks still drive their sidechains).
+        for (k, &ti) in self.keys.iter_mut().zip(&self.key_tracks) {
+            sum_clips(&self.tracks[ti].clips, start, &mut k[..n * 2]);
+        }
+        let keys = &self.keys;
         for t in self.tracks.iter_mut() {
             if !t.audible {
                 continue;
             }
-            scratch.fill(0.0);
-            let mut any = false;
-            for c in &t.clips {
-                if c.pos >= end {
-                    break;
-                }
-                if c.end() <= start {
-                    continue;
-                }
-                any = true;
-                let from = c.pos.max(start);
-                let to = c.end().min(end);
-                let ch = c.data.channels as usize;
-                let src = &c.data.samples;
-                for f in from..to {
-                    let i = f - c.pos;
-                    let g = c.gain * clip_fade_gain(i, c.len, c.fade_in, c.fade_out);
-                    let s = (c.src_start + i) as usize * ch;
-                    let (l, r) = if ch == 1 { (src[s], src[s]) } else { (src[s], src[s + 1]) };
-                    let o = (f - start) as usize * 2;
-                    scratch[o] += l * g;
-                    scratch[o + 1] += r * g;
-                }
-            }
+            let any = sum_clips(&t.clips, start, scratch);
             // A chain keeps ringing after a clip ends, so it runs whenever it exists.
             if !t.chain.is_empty() || !t.pdc.is_empty() {
-                t.chain.process(scratch);
+                t.chain.process_keyed(scratch, keys);
                 if !t.pdc.is_empty() {
                     for fr in scratch.as_chunks_mut::<2>().0 {
                         let old = t.pdc[t.pdc_pos];
@@ -222,7 +227,7 @@ impl MixGraph {
         if self.master_gain != 1.0 {
             out.iter_mut().for_each(|v| *v *= self.master_gain);
         }
-        self.master_chain.process(out);
+        self.master_chain.process_keyed(out, &self.keys);
         let mut m = BlockMeter { frames: n, ..Default::default() };
         for fr in out.as_chunks_mut::<2>().0 {
             for c in 0..2 {
@@ -268,6 +273,35 @@ impl MixGraph {
             t.peak = [0.0; 2];
         }
     }
+}
+
+/// Sum a track's clips (clip gain and fades applied) for timeline frames [start, start + out/2)
+/// into out (cleared first). False when no clip touches the block.
+fn sum_clips(clips: &[MixClip], start: u64, out: &mut [f32]) -> bool {
+    out.fill(0.0);
+    let end = start + (out.len() / 2) as u64;
+    let mut any = false;
+    for c in clips {
+        if c.pos >= end {
+            break;
+        }
+        if c.end() <= start {
+            continue;
+        }
+        any = true;
+        let ch = c.data.channels as usize;
+        let src = &c.data.samples;
+        for f in c.pos.max(start)..c.end().min(end) {
+            let i = f - c.pos;
+            let g = c.gain * clip_fade_gain(i, c.len, c.fade_in, c.fade_out);
+            let s = (c.src_start + i) as usize * ch;
+            let (l, r) = if ch == 1 { (src[s], src[s]) } else { (src[s], src[s + 1]) };
+            let o = (f - start) as usize * 2;
+            out[o] += l * g;
+            out[o + 1] += r * g;
+        }
+    }
+    any
 }
 
 /// Render frames [start, end) of the mix offline (export, CLI). Same code as playback.

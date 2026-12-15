@@ -1,7 +1,7 @@
 import { ChevronUp, ChevronDown, Trash2, Plus, Power } from "lucide-react";
 import { CommitSlider } from "./CommitSlider";
 import { dbText } from "../lib/format";
-import type { BandType, Compressor, Edit, EqBand, Gate, GraphicEq, Insert, Limiter, ParamEq } from "../lib/types";
+import type { BandType, Compressor, Edit, EqBand, Gate, GraphicEq, Insert, Limiter, ParamEq, Track } from "../lib/types";
 
 export const PARAM_EQ = "builtin:param_eq";
 export const GRAPHIC_EQ = "builtin:graphic_eq";
@@ -26,8 +26,8 @@ const toHz = (p: number) => Math.round(10 * Math.pow(2200, p / 1000));
 const newBand = (): EqBand => ({ type: "peaking", enabled: true, freq: 1000, gain_db: 0, q: 0.707, slope: 1, order: 2, ref_hz: 1000 });
 
 /** The effects chain of one track (or the master): add, switch off, bypass, reorder, remove, adjust. */
-export function InsertChain({ target, inserts, master, presets, onEdit }: {
-  target: string; inserts: Insert[]; master: boolean; presets: EqPreset[]; onEdit(e: Edit): void;
+export function InsertChain({ target, inserts, master, presets, tracks = [], onEdit }: {
+  target: string; inserts: Insert[]; master: boolean; presets: EqPreset[]; tracks?: Track[]; onEdit(e: Edit): void;
 }) {
   const add = (kind: string) => onEdit({ op: "add_insert", target, kind });
   return (
@@ -46,7 +46,7 @@ export function InsertChain({ target, inserts, master, presets, onEdit }: {
           {ins.kind === PARAM_EQ ? <ParamEqEditor p={ins.params as ParamEq} presets={presets} set={(params, preset_ref) => onEdit({ op: "set_insert", target, id: ins.id, params, preset_ref: preset_ref ?? "" })} /> : null}
           {ins.kind === GRAPHIC_EQ ? <GraphicEqEditor g={ins.params as GraphicEq} set={(params) => onEdit({ op: "set_insert", target, id: ins.id, params })} /> : null}
           {ins.kind === GATE ? <GateEditor g={ins.params as Gate} set={(params) => onEdit({ op: "set_insert", target, id: ins.id, params })} /> : null}
-          {ins.kind === COMPRESSOR ? <CompressorEditor c={ins.params as Compressor} set={(params) => onEdit({ op: "set_insert", target, id: ins.id, params })} /> : null}
+          {ins.kind === COMPRESSOR ? <CompressorEditor c={ins.params as Compressor} keys={tracks.filter((t) => t.id !== target)} set={(params) => onEdit({ op: "set_insert", target, id: ins.id, params })} /> : null}
           {ins.kind === LIMITER ? <LimiterEditor l={ins.params as Limiter} set={(params) => onEdit({ op: "set_insert", target, id: ins.id, params })} /> : null}
         </div>
       ))}
@@ -146,7 +146,7 @@ function GateEditor({ g, set }: { g: Gate; set(g: Gate): void }) {
   );
 }
 
-function CompressorEditor({ c, set }: { c: Compressor; set(c: Compressor): void }) {
+function CompressorEditor({ c, keys, set }: { c: Compressor; keys: Track[]; set(c: Compressor): void }) {
   return (
     <div className="eq">
       <CommitSlider label="Threshold" min={-60} max={0} step={0.5} value={c.threshold_db} format={dbText} resetTo={-18} onCommit={(x) => set({ ...c, threshold_db: x })} />
@@ -159,6 +159,13 @@ function CompressorEditor({ c, set }: { c: Compressor; set(c: Compressor): void 
       <CommitSlider label="Mix" min={0} max={100} step={1} value={Math.round(c.mix * 100)} format={(x) => x + "%"} resetTo={100} onCommit={(x) => set({ ...c, mix: x / 100 })} />
       <CommitSlider label="Look-ahead" min={0} max={10} step={0.5} value={c.lookahead_ms} format={ms} resetTo={0} onCommit={(x) => set({ ...c, lookahead_ms: x })} />
       <CommitSlider label="Detector" min={0} max={100} step={1} value={c.rms_ms} format={(x) => (x < 1 ? "Peak" : "RMS " + x + " ms")} resetTo={0} onCommit={(x) => set({ ...c, rms_ms: x < 1 ? 0 : x })} />
+      <CommitSlider label="Sidechain filter" min={0} max={500} step={10} value={c.sc_hpf_hz ?? 0} format={(x) => (x < 20 ? "Off" : x + " Hz")} resetTo={0} onCommit={(x) => set({ ...c, sc_hpf_hz: x < 20 ? 0 : x })} />
+      <label className="small" title="Let another track drive this compressor: put it on the music and pick the voice to duck under">Listen to{" "}
+        <select className="small" value={c.sidechain ?? ""} onChange={(e) => set({ ...c, sidechain: e.target.value || null })}>
+          <option value="">This sound</option>
+          {keys.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+        </select>
+      </label>
     </div>
   );
 }
