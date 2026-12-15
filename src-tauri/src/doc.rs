@@ -281,7 +281,7 @@ impl Doc {
         let mut new_audio = Vec::new();
         let mut notes = Vec::new();
         // (track, original end of the clip, frames removed) for rippling later clips up.
-        let mut ripples: Vec<(String, u64, u64)> = Vec::new();
+        let mut ripples: Vec<(String, u64, i64)> = Vec::new();
         for cid in clips {
             let c = after.clip(cid).ok_or("One of the selected clips is gone.")?.clone();
             let src = self.audio.get(&c.asset).ok_or("That clip's audio is not loaded.")?;
@@ -366,10 +366,18 @@ impl Doc {
                         continue;
                     }
                     if *ripple {
-                        ripples.push((c.track.clone(), c.pos + c.len, removed as u64));
+                        ripples.push((c.track.clone(), c.pos + c.len, -(removed as i64)));
                     }
                     notes.push(format!("{} is {:.1} s shorter", c.name, removed as f64 / part.rate as f64));
                     "pauses shortened".to_string()
+                }
+                ClipFx::Stretch { tempo, semitones, ripple } => {
+                    part = tekwave_dsp::stretch::change(&part, *tempo, *semitones);
+                    let delta = part.frames() as i64 - c.len as i64;
+                    if *ripple && delta != 0 {
+                        ripples.push((c.track.clone(), c.pos + c.len, delta));
+                    }
+                    format!("speed {:.0}%, pitch {semitones:+.1} st", tempo * 100.0)
                 }
                 ClipFx::Denoise { mix } => {
                     part = tekwave_dsp::denoise::denoise(&part, *mix)?;
@@ -386,19 +394,20 @@ impl Doc {
             let id = after.fresh_id("a");
             let frames = asset.frames;
             Edit::AddAsset { id: id.clone(), asset }.apply(&mut after).map_err(|e| e.to_string())?;
-            Edit::ReplaceClipAudio { clip: cid.clone(), asset: id.clone(), src_start: 0, len: frames.min(c.len) }.apply(&mut after).map_err(|e| e.to_string())?;
+            Edit::ReplaceClipAudio { clip: cid.clone(), asset: id.clone(), src_start: 0, len: frames }.apply(&mut after).map_err(|e| e.to_string())?;
             new_audio.push((id, part));
         }
         if new_audio.is_empty() {
             return Err(if notes.is_empty() { "Nothing to change.".into() } else { notes.join("; ") });
         }
-        // Ripple: clips that started at or after a shortened clip's old end, on the same track,
-        // move up by what was cut, so no gap is left. Latest first, so earlier ends stay valid.
+        // Ripple: clips that started at or after a changed clip's old end, on the same track,
+        // move by the change in length (up when shorter, so no gap is left; later when longer, so
+        // nothing overlaps). Latest first, so earlier ends stay valid.
         ripples.sort_by_key(|r| std::cmp::Reverse(r.1));
-        for (track, end, removed) in ripples {
+        for (track, end, delta) in ripples {
             let later: Vec<String> = after.clips.iter().filter(|k| k.track == track && k.pos >= end).map(|k| k.id.clone()).collect();
             if !later.is_empty() {
-                Edit::MoveClips { clips: later, delta: -(removed as i64), track_offset: 0 }.apply(&mut after).map_err(|e| e.to_string())?;
+                Edit::MoveClips { clips: later, delta, track_offset: 0 }.apply(&mut after).map_err(|e| e.to_string())?;
             }
         }
         for (id, a) in new_audio {
@@ -427,6 +436,9 @@ pub enum ClipFx {
     TruncateSilence { threshold_db: f32, min_ms: f32, keep_ms: f32, #[serde(default = "yes")] ripple: bool },
     /// Speech noise reduction (RNNoise); mix 0 to 1.
     Denoise { mix: f32 },
+    /// Change speed (tempo 2 = twice as fast) and pitch (semitones) independently.
+    /// With ripple (the default), later clips on the track move with the new end.
+    Stretch { tempo: f64, semitones: f32, #[serde(default = "yes")] ripple: bool },
     /// Lower the selected clips wherever control_track (a voice) is talking.
     AutoDuck {
         control_track: String,
@@ -456,6 +468,7 @@ impl ClipFx {
             ClipFx::Invert => "Invert",
             ClipFx::TruncateSilence { .. } => "Truncate silence",
             ClipFx::Denoise { .. } => "Reduce noise",
+            ClipFx::Stretch { .. } => "Change speed and pitch",
             ClipFx::AutoDuck { .. } => "Auto duck",
         }
     }

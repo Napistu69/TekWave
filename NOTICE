@@ -31,6 +31,13 @@ Main components
 - rubato (resampling), realfft (spectrogram), ebur128 (loudness), rtrb
   (real-time queues), blake3, zip, serde: MIT and/or Apache-2.0.
 - Tauri 2 and its plugins: MIT OR Apache-2.0. https://tauri.app
+- Noise reduction: nnnoiseless (RNNoise in Rust): BSD-3-Clause.
+- Speed and pitch: signalsmith-stretch (Rust wrapper, MIT, Copyright 2024 Colin Marc),
+  which compiles in the C++ libraries Signalsmith Stretch (MIT, Copyright (c) 2022
+  Geraint Luff / Signalsmith Audio Ltd.) and signalsmith-linear (MIT, Copyright (c)
+  2025 Signalsmith Audio). Its bindgen and libclang step runs only while compiling;
+  neither is in the app (checked by the linked-crates test). No Apple Accelerate or
+  Intel IPP code is used (their switches stay off).
 - React 19: MIT. Lucide icons (lucide-react): ISC. https://lucide.dev
 
 No MPL-2.0 code ships in the app

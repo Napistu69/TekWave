@@ -1,7 +1,7 @@
 TekWave license audit
 
 npm: 85 packages (6 shipped in the app)
-cargo: 525 packages (309 shipped in the app)
+cargo: 546 packages (319 shipped in the app)
 
 Licence metadata corrected after reading the LICENSE file: 0
 
@@ -32,19 +32,19 @@ MPL-2.0 in build tools only (compile-time code generators, not in the app): 16
 Other permissive licences, build/dev tools only (not in the app): 0
 
 License expressions seen:
-   232  MIT OR Apache-2.0
-   174  MIT
+   245  MIT OR Apache-2.0
+   176  MIT
     67  Apache-2.0 OR MIT
     23  Zlib OR Apache-2.0 OR MIT
     18  Unicode-3.0
     16  MPL-2.0
+    15  MIT/Apache-2.0
     14  Unlicense OR MIT
-    14  MIT/Apache-2.0
-     9  Apache-2.0
-     5  BSD-3-Clause
+    10  Apache-2.0
+     6  BSD-3-Clause
+     6  Apache-2.0/MIT
      5  Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
-     4  Apache-2.0/MIT
-     3  ISC
+     4  ISC
      2  CC0-1.0 OR MIT-0 OR Apache-2.0
      2  Zlib
      2  MIT OR Zlib OR Apache-2.0

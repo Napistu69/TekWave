@@ -20,7 +20,7 @@ data under the permissive Unicode License v3 (https://www.unicode.org/license.tx
 | react-dom | 19.3.1 | MIT |
 | scheduler | 0.28.0 | MIT |
 
-## Rust (compiled into the app on Windows, macOS or Linux): 309 packages
+## Rust (compiled into the app on Windows, macOS or Linux): 319 packages
 
 | Package | Version | Licence |
 |---|---|---|
@@ -85,8 +85,17 @@ data under the permissive Unicode License v3 (https://www.unicode.org/license.tx
 | crossbeam-utils | 0.8.23 | MIT OR Apache-2.0 |
 | crypto-common | 0.1.7 | MIT OR Apache-2.0 |
 | ctor | 1.0.14 | Apache-2.0 OR MIT |
+| dasp | 0.11.0 | MIT OR Apache-2.0 |
+| dasp_envelope | 0.11.0 | MIT OR Apache-2.0 |
 | dasp_frame | 0.11.0 | MIT OR Apache-2.0 |
+| dasp_interpolate | 0.11.0 | MIT OR Apache-2.0 |
+| dasp_peak | 0.11.0 | MIT OR Apache-2.0 |
+| dasp_ring_buffer | 0.11.0 | MIT OR Apache-2.0 |
+| dasp_rms | 0.11.0 | MIT OR Apache-2.0 |
 | dasp_sample | 0.11.0 | MIT OR Apache-2.0 |
+| dasp_signal | 0.11.0 | MIT OR Apache-2.0 |
+| dasp_slice | 0.11.0 | MIT OR Apache-2.0 |
+| dasp_window | 0.11.1 | MIT OR Apache-2.0 |
 | dbus | 0.9.12 | Apache-2.0/MIT |
 | deranged | 0.5.9 | MIT OR Apache-2.0 |
 | digest | 0.10.7 | MIT OR Apache-2.0 |
@@ -247,6 +256,7 @@ data under the permissive Unicode License v3 (https://www.unicode.org/license.tx
 | serde_with | 3.25.0 | MIT OR Apache-2.0 |
 | serialize-to-javascript | 0.1.2 | MIT OR Apache-2.0 |
 | signal-hook-registry | 1.4.9 | MIT OR Apache-2.0 |
+| signalsmith-stretch | 0.1.3 | MIT |
 | simd-adler32 | 0.3.10 | MIT |
 | siphasher | 1.0.5 | MIT OR Apache-2.0 |
 | slab | 0.4.12 | MIT |

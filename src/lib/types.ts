@@ -71,6 +71,7 @@ export type ClipFx =
   | { kind: "invert" }
   | { kind: "truncate_silence"; threshold_db: number; min_ms: number; keep_ms: number; ripple?: boolean }
   | { kind: "denoise"; mix: number }
+  | { kind: "stretch"; tempo: number; semitones: number; ripple?: boolean }
   | { kind: "auto_duck"; control_track: string; duck_db: number; threshold_db: number; fade_down_ms: number; fade_up_ms: number; min_pause_ms: number };
 
 export interface Measurement { integratedLufs: number | null; samplePeakDb: number; truePeakDb: number }

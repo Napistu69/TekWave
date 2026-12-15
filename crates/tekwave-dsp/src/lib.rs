@@ -6,6 +6,7 @@
 //!   (parametric EQ, graphic EQ, limiter); limiter: the true-peak brickwall limiter.
 //! * loudness: EBU R128 / ITU-R BS.1770 measurement (ebur128 crate) and normalisation presets.
 //! * duck: auto duck (lower music under a voice).
+//! * stretch: tempo and pitch change (Signalsmith Stretch).
 //! * ops: gain, reverse, silence, peak normalise on whole buffers.
 //! * mixer: the one render function used for both live playback and export, so they match.
 //! * resample: a tiny streaming linear resampler for sound cards that run at another rate.
@@ -22,5 +23,6 @@ pub mod mixer;
 pub mod ops;
 pub mod presets;
 pub mod resample;
+pub mod stretch;
 
 pub use mixer::{render_range, MixGraph};

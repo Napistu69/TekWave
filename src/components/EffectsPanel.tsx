@@ -24,6 +24,8 @@ export function EffectsPanel({ p, selection, selTrack, ripple, presets, onEdit, 
   const half = Math.round(p.sample_rate / 2);
   const voices = p.tracks.filter((t) => !clips.some((c) => c.track === t.id));
   const [voice, setVoice] = useState("");
+  const [speed, setSpeed] = useState(100);
+  const [pitch, setPitch] = useState(0);
   const duckUnder = voices.find((t) => t.id === voice) ?? voices[0];
   return (
     <aside className="fx-panel glass">
@@ -54,6 +56,12 @@ export function EffectsPanel({ p, selection, selTrack, ripple, presets, onEdit, 
               <button className="btn ghost small" title="Flip the waveform upside down (polarity)" onClick={() => onFx({ kind: "invert" }, "Inverted")}>Invert</button>
               <button className="btn ghost small" title="Copy the clip right after itself (Ctrl+D)" onClick={() => onEdit({ op: "duplicate_clips", clips: clips.map((c) => c.id) })}><Copy className="icon" />Duplicate</button>
               <button className="btn ghost small danger" title={ripple ? "Delete and close the gap (Del)" : "Delete (Del). Shift+Del closes the gap."} onClick={() => onEdit({ op: "delete_clips", clips: clips.map((c) => c.id), ripple })}><Trash2 className="icon" />Delete</button>
+            </div>
+            <h4>Speed and pitch</h4>
+            <div className="fx-grid">
+              <label className="small" title="100% is normal speed; 50% is half speed (twice as long)">Speed <input type="number" className="small" min={25} max={400} step={5} value={speed} onChange={(e) => setSpeed(Number(e.target.value) || 100)} />%</label>
+              <label className="small" title="Semitones up or down; 12 is one octave">Pitch <input type="number" className="small" min={-24} max={24} step={1} value={pitch} onChange={(e) => setPitch(Number(e.target.value) || 0)} /></label>
+              <button className="btn ghost small" disabled={speed === 100 && pitch === 0} title={"Change speed and pitch separately (makes a new audio file)" + (closeGap ? "; later clips on the track move with the new end" : "")} onClick={() => onFx({ kind: "stretch", tempo: Math.min(400, Math.max(25, speed)) / 100, semitones: Math.min(24, Math.max(-24, pitch)), ripple: closeGap }, "Speed " + speed + "%, pitch " + (pitch > 0 ? "+" : "") + pitch)}>Apply</button>
             </div>
             {duckUnder && (
               <>

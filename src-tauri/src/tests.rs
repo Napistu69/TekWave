@@ -76,6 +76,7 @@ fn window_json_shapes_deserialize() {
         (json!({"kind": "remove_dc"}), ClipFx::RemoveDc),
         (json!({"kind": "invert"}), ClipFx::Invert),
         (json!({"kind": "denoise", "mix": 0.5}), ClipFx::Denoise { mix: 0.5 }),
+        (json!({"kind": "stretch", "tempo": 1.25, "semitones": -2.0}), ClipFx::Stretch { tempo: 1.25, semitones: -2.0, ripple: true }),
         (
             json!({"kind": "auto_duck", "control_track": "t2", "duck_db": -12.0, "threshold_db": -30.0, "fade_down_ms": 500.0, "fade_up_ms": 500.0, "min_pause_ms": 1000.0}),
             ClipFx::AutoDuck { control_track: "t2".into(), duck_db: -12.0, threshold_db: -30.0, fade_down_ms: 500.0, fade_up_ms: 500.0, min_pause_ms: 1000.0 },
@@ -329,10 +330,10 @@ fn linked_crates_for_windows_and_linux_have_no_network_or_build_only_crates() {
     for target in ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"] {
         let names = linked_names(&tree_for(target, "tekwave"), "tekwave").unwrap_or_else(|e| panic!("{target}: {e}"));
         assert!(names.len() > 50, "{target}: linked crate list too short ({})", names.len());
-        for need in ["tauri", "tauri-utils", "cpal", "nnnoiseless"] {
+        for need in ["tauri", "tauri-utils", "cpal", "nnnoiseless", "signalsmith-stretch"] {
             assert!(names.iter().any(|n| n == need), "{target}: {need} missing");
         }
-        for bad in tekwave_cli::diagnose::FORBIDDEN_CRATES.iter().chain(&["dom_query", "cssparser", "selectors", "dtoa-short", "serde_derive", "tauri-macros"]) {
+        for bad in tekwave_cli::diagnose::FORBIDDEN_CRATES.iter().chain(&["dom_query", "cssparser", "selectors", "dtoa-short", "serde_derive", "tauri-macros", "bindgen", "clang-sys", "cc"]) {
             assert!(!names.iter().any(|n| n == bad), "{target}: {bad} must not be in the linked list");
         }
     }
@@ -438,4 +439,34 @@ fn auto_duck_lowers_music_under_the_voice_track() {
     assert!(col(14).abs() < 0.01 && col(17) < -1.0 && col(19) < col(17) && col(19) > -12.0, "ramps down over the half second before: {} {}", col(17), col(19));
     let vpk = st.waveform_peaks(&vasset, 0, 0, 48000, 10).unwrap();
     assert!((vpk[1] - 0.3).abs() < 0.01, "the voice is not changed");
+}
+
+/// Change speed through the app: half speed doubles the clip and pushes the next clip on the
+/// track back (no overlap); with ripple off it stays put; pitch alone keeps the length.
+#[test]
+fn speed_change_resizes_the_clip_and_ripples() {
+    use tekwave_core::audio::AudioBuffer;
+    for ripple in [true, false] {
+        let d = tempfile::tempdir().unwrap();
+        let st = state(d.path());
+        st.new_project(None, Some(48000)).unwrap();
+        let a = d.path().join("a.wav");
+        tekwave_io::export(&tekwave_core::audio::sine(48000, 2, 440.0, 0.3, 48000), &a, ExportFormat::Wav24, None).unwrap();
+        let b = d.path().join("b.wav");
+        tekwave_io::export(&AudioBuffer::new(48000, 2, vec![0.1; 2 * 24000]), &b, ExportFormat::Wav16, None).unwrap();
+        let first = st.import_audio(std::slice::from_ref(&a), None, 0).unwrap();
+        let track = first.view.project.clips[0].track.clone();
+        let c1 = first.clips[0].clone();
+        let c2 = st.import_audio(std::slice::from_ref(&b), Some(&track), 72000).unwrap().clips[0].clone();
+        let r = st.apply_clip_dsp(std::slice::from_ref(&c1), &ClipFx::Stretch { tempo: 0.5, semitones: 0.0, ripple }).unwrap();
+        let p = r.view.project;
+        assert_eq!(p.clip(&c1).unwrap().len, 96000, "half speed: twice as long");
+        assert_eq!(p.clip(&c2).unwrap().pos, if ripple { 72000 + 48000 } else { 72000 });
+        let r = st.apply_clip_dsp(std::slice::from_ref(&c1), &ClipFx::Stretch { tempo: 1.0, semitones: 7.0, ripple }).unwrap();
+        assert_eq!(r.view.project.clip(&c1).unwrap().len, 96000, "pitch alone keeps the length");
+        st.undo().unwrap();
+        let back = st.undo().unwrap().project;
+        assert_eq!(back.clip(&c1).unwrap().len, 48000);
+        assert_eq!(back.clip(&c2).unwrap().pos, 72000);
+    }
 }
